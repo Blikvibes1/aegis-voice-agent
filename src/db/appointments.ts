@@ -1,0 +1,370 @@
+import { getDb, nowIso, newId } from "./client.js";
+import { getTenantId } from "../lib/tenant.js";
+
+export type AppointmentStatus = "booked" | "canceled" | "completed" | "no_show" | "confirmed";
+
+export type Appointment = {
+  id: string;
+  tenant_id: string;
+  service_id: string;
+  start_iso: string;
+  end_iso: string;
+  contact_id: string | null;
+  contact_name: string;
+  contact_phone: string;
+  contact_email: string | null;
+  notes: string | null;
+  status: AppointmentStatus;
+  reminder_sent_at: string | null;
+  external_event_id: string | null;
+  location_id: string | null;
+  provider_id: string | null;
+  confirm_sent_at: string | null;
+  confirmed_at: string | null;
+  review_sent_at: string | null;
+  deposit_status: string | null;
+  deposit_url: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type ApptRow = Appointment;
+
+function mapRow(r: ApptRow): Appointment {
+  return {
+    ...r,
+    contact_id: r.contact_id ?? null,
+    contact_email: r.contact_email ?? null,
+    notes: r.notes ?? null,
+    reminder_sent_at: r.reminder_sent_at ?? null,
+    external_event_id: r.external_event_id ?? null,
+    location_id: r.location_id ?? null,
+    provider_id: r.provider_id ?? null,
+    confirm_sent_at: r.confirm_sent_at ?? null,
+    confirmed_at: r.confirmed_at ?? null,
+    review_sent_at: r.review_sent_at ?? null,
+    deposit_status: r.deposit_status ?? null,
+    deposit_url: r.deposit_url ?? null,
+  };
+}
+
+function overlaps(
+  aStart: string,
+  aEnd: string,
+  bStart: string,
+  bEnd: string
+): boolean {
+  return aStart < bEnd && bStart < aEnd;
+}
+
+export function findAppointmentById(id: string): Appointment | null {
+  const row = getDb()
+    .prepare(
+      "SELECT * FROM appointments WHERE id = ? AND tenant_id = ?"
+    )
+    .get(id, getTenantId()) as ApptRow | undefined;
+  return row ? mapRow(row) : null;
+}
+
+export function listBookedInRange(
+  windowStart: string,
+  windowEnd: string
+): Appointment[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM appointments
+       WHERE tenant_id = ?
+         AND status = 'booked'
+         AND start_iso < ?
+         AND end_iso > ?`
+    )
+    .all(getTenantId(), windowEnd, windowStart) as ApptRow[];
+  return rows.map(mapRow);
+}
+
+export function hasConflict(
+  startIso: string,
+  endIso: string,
+  excludeId?: string
+): boolean {
+  const booked = listBookedInRange(startIso, endIso);
+  return booked.some(
+    (a) =>
+      a.id !== excludeId && overlaps(startIso, endIso, a.start_iso, a.end_iso)
+  );
+}
+
+export function createAppointment(input: {
+  service_id: string;
+  start_iso: string;
+  end_iso: string;
+  contact_id?: string;
+  contact_name: string;
+  contact_phone: string;
+  contact_email?: string;
+  notes?: string;
+}): Appointment {
+  if (hasConflict(input.start_iso, input.end_iso)) {
+    throw new ConflictError("slot_taken");
+  }
+
+  const id = newId("apt");
+  const ts = nowIso();
+  const tenant = getTenantId();
+  getDb()
+    .prepare(
+      `INSERT INTO appointments
+       (id, tenant_id, service_id, start_iso, end_iso, contact_id, contact_name, contact_phone,
+        contact_email, notes, status, reminder_sent_at, external_event_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', NULL, NULL, ?, ?)`
+    )
+    .run(
+      id,
+      tenant,
+      input.service_id,
+      input.start_iso,
+      input.end_iso,
+      input.contact_id ?? null,
+      input.contact_name,
+      input.contact_phone,
+      input.contact_email ?? null,
+      input.notes ?? null,
+      ts,
+      ts
+    );
+
+  return findAppointmentById(id)!;
+}
+
+export function lookupByPhone(
+  phone: string,
+  opts?: { near_date?: string }
+): Appointment[] {
+  const digits = phone.replace(/\D/g, "").slice(-10);
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM appointments
+       WHERE tenant_id = ?
+         AND status = 'booked'
+         AND contact_phone LIKE ?
+       ORDER BY start_iso ASC`
+    )
+    .all(getTenantId(), `%${digits}`) as ApptRow[];
+
+  let list = rows.map(mapRow);
+  if (opts?.near_date) {
+    const target = new Date(opts.near_date).getTime();
+    list = list.sort(
+      (a, b) =>
+        Math.abs(new Date(a.start_iso).getTime() - target) -
+        Math.abs(new Date(b.start_iso).getTime() - target)
+    );
+  }
+  return list;
+}
+
+export function reschedule(
+  appointmentId: string,
+  newStartIso: string,
+  newEndIso: string
+): Appointment {
+  const appt = findAppointmentById(appointmentId);
+  if (!appt || appt.status !== "booked") {
+    throw new NotFoundError("appointment_not_found");
+  }
+  if (hasConflict(newStartIso, newEndIso, appointmentId)) {
+    throw new ConflictError("slot_taken");
+  }
+  const ts = nowIso();
+  getDb()
+    .prepare(
+      `UPDATE appointments
+       SET start_iso = ?, end_iso = ?, reminder_sent_at = NULL, updated_at = ?
+       WHERE id = ? AND tenant_id = ?`
+    )
+    .run(newStartIso, newEndIso, ts, appointmentId, getTenantId());
+  return findAppointmentById(appointmentId)!;
+}
+
+export function cancel(appointmentId: string, _reason?: string): Appointment {
+  const appt = findAppointmentById(appointmentId);
+  if (!appt) throw new NotFoundError("appointment_not_found");
+  const ts = nowIso();
+  getDb()
+    .prepare(
+      `UPDATE appointments SET status = 'canceled', updated_at = ? WHERE id = ? AND tenant_id = ?`
+    )
+    .run(ts, appointmentId, getTenantId());
+  return findAppointmentById(appointmentId)!;
+}
+
+export function listAppointments(opts?: {
+  status?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+}): Appointment[] {
+  const limit = Math.min(opts?.limit ?? 50, 200);
+  let sql = `SELECT * FROM appointments WHERE tenant_id = ?`;
+  const args: unknown[] = [getTenantId()];
+  if (opts?.status) {
+    sql += ` AND status = ?`;
+    args.push(opts.status);
+  }
+  if (opts?.from) {
+    sql += ` AND start_iso >= ?`;
+    args.push(opts.from);
+  }
+  if (opts?.to) {
+    sql += ` AND start_iso <= ?`;
+    args.push(opts.to);
+  }
+  sql += ` ORDER BY start_iso ASC LIMIT ?`;
+  args.push(limit);
+  const rows = getDb().prepare(sql).all(...(args as never[])) as ApptRow[];
+  return rows.map(mapRow);
+}
+
+/** Booked appointments in [from, to] that have not received a reminder */
+export function listDueReminders(fromIso: string, toIso: string): Appointment[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM appointments
+       WHERE tenant_id = ?
+         AND status = 'booked'
+         AND reminder_sent_at IS NULL
+         AND start_iso >= ?
+         AND start_iso <= ?
+       ORDER BY start_iso ASC`
+    )
+    .all(getTenantId(), fromIso, toIso) as ApptRow[];
+  return rows.map(mapRow);
+}
+
+export function markReminderSent(appointmentId: string): void {
+  getDb()
+    .prepare(
+      `UPDATE appointments SET reminder_sent_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`
+    )
+    .run(nowIso(), nowIso(), appointmentId, getTenantId());
+}
+
+export function markNoShow(appointmentId: string): Appointment {
+  const appt = findAppointmentById(appointmentId);
+  if (!appt) throw new NotFoundError("appointment_not_found");
+  getDb()
+    .prepare(
+      `UPDATE appointments SET status = 'no_show', updated_at = ? WHERE id = ? AND tenant_id = ?`
+    )
+    .run(nowIso(), appointmentId, getTenantId());
+  return findAppointmentById(appointmentId)!;
+}
+
+/** Past booked appointments that should be marked no-show */
+export function listStaleBooked(beforeIso: string): Appointment[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM appointments
+       WHERE tenant_id = ?
+         AND status = 'booked'
+         AND end_iso < ?
+       ORDER BY end_iso ASC
+       LIMIT 100`
+    )
+    .all(getTenantId(), beforeIso) as ApptRow[];
+  return rows.map(mapRow);
+}
+
+
+export function setExternalEventId(appointmentId: string, eventId: string | null): void {
+  getDb()
+    .prepare(
+      `UPDATE appointments SET external_event_id = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`
+    )
+    .run(eventId, nowIso(), appointmentId, getTenantId());
+}
+
+export class ConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConflictError";
+  }
+}
+
+export class NotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotFoundError";
+  }
+}
+
+
+export function markConfirmed(appointmentId: string): Appointment {
+  const appt = findAppointmentById(appointmentId);
+  if (!appt) throw new NotFoundError("appointment_not_found");
+  getDb()
+    .prepare(
+      `UPDATE appointments SET status = 'confirmed', confirmed_at = ?, updated_at = ?
+       WHERE id = ? AND tenant_id = ?`
+    )
+    .run(nowIso(), nowIso(), appointmentId, getTenantId());
+  return findAppointmentById(appointmentId)!;
+}
+
+export function markConfirmSent(appointmentId: string): void {
+  getDb()
+    .prepare(
+      `UPDATE appointments SET confirm_sent_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`
+    )
+    .run(nowIso(), nowIso(), appointmentId, getTenantId());
+}
+
+export function markReviewSent(appointmentId: string): void {
+  getDb()
+    .prepare(
+      `UPDATE appointments SET review_sent_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`
+    )
+    .run(nowIso(), nowIso(), appointmentId, getTenantId());
+}
+
+export function setDepositInfo(
+  appointmentId: string,
+  status: string,
+  url: string | null
+): void {
+  getDb()
+    .prepare(
+      `UPDATE appointments SET deposit_status = ?, deposit_url = ?, updated_at = ?
+       WHERE id = ? AND tenant_id = ?`
+    )
+    .run(status, url, nowIso(), appointmentId, getTenantId());
+}
+
+export function listDueReviews(beforeIso: string, afterIso: string): Appointment[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM appointments
+       WHERE tenant_id = ?
+         AND status IN ('completed', 'confirmed', 'booked')
+         AND review_sent_at IS NULL
+         AND end_iso >= ?
+         AND end_iso <= ?
+       ORDER BY end_iso ASC LIMIT 100`
+    )
+    .all(getTenantId(), afterIso, beforeIso) as ApptRow[];
+  return rows.map(mapRow);
+}
+
+export function findLatestBookedByPhone(phone: string): Appointment | null {
+  const digits = phone.replace(/\D/g, "").slice(-10);
+  const row = getDb()
+    .prepare(
+      `SELECT * FROM appointments
+       WHERE tenant_id = ?
+         AND status IN ('booked', 'confirmed')
+         AND contact_phone LIKE ?
+       ORDER BY start_iso ASC LIMIT 1`
+    )
+    .get(getTenantId(), `%${digits}`) as ApptRow | undefined;
+  return row ? mapRow(row) : null;
+}

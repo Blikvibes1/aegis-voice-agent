@@ -1,0 +1,34 @@
+{
+  "name": "aegis-voice-agent",
+  "version": "2.4.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "compose": "tsx src/lib/compose-prompts.ts",
+    "dev": "tsx watch src/server.ts",
+    "start": "NODE_ENV=production tsx src/server.ts",
+    "chat": "tsx src/cli/chat.ts",
+    "jobs": "tsx src/jobs/worker.ts",
+    "eval": "tsx scripts/eval-runner.ts",
+    "go-live-check": "tsx scripts/go-live-check.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx tests/hours.test.ts && tsx tests/calendar.test.ts && tsx tests/contacts.test.ts && tsx tests/tools.test.ts && tsx tests/metrics.test.ts && tsx tests/waitlist-faq.test.ts",
+    "ci": "npm run typecheck && npm test && npm run compose && EVAL_MODE=heuristic npm run eval"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.7",
+    "dotenv": "^16.4.5",
+    "hono": "^4.6.12",
+    "openai": "^4.73.0",
+    "tsx": "^4.19.2",
+    "yaml": "^2.6.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "typescript": "^5.6.3"
+  }
+}

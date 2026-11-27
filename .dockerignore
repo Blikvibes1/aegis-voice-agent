@@ -1,0 +1,11 @@
+node_modules
+data
+dist
+.git
+.env
+.env.*
+*.sqlite
+*.sqlite-*
+*.log
+coverage
+.DS_Store

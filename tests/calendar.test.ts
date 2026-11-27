@@ -1,0 +1,88 @@
+import { strict as assert } from "node:assert";
+import { openMemoryDb, closeDb } from "../src/db/client.js";
+import { setDefaultTenant } from "../src/lib/tenant.js";
+import * as calendar from "../src/services/calendar.js";
+import { zonedLocalToUtc } from "../src/lib/hours.js";
+
+process.env.OPENAI_API_KEY = "test-key";
+process.env.NODE_ENV = "test";
+process.env.BUSINESS_CONFIG_PATH = "./config/business.yaml";
+process.env.TENANT_ID = "northline";
+
+setDefaultTenant("northline");
+openMemoryDb();
+
+function nextWeekdayChicago(): { start: string; end: string } {
+  const base = new Date();
+  base.setUTCDate(base.getUTCDate() + 10);
+  while (base.getUTCDay() !== 3) base.setUTCDate(base.getUTCDate() + 1);
+  const y = base.getUTCFullYear();
+  const m = base.getUTCMonth() + 1;
+  const d = base.getUTCDate();
+  const start = zonedLocalToUtc("America/Chicago", y, m, d, 7, 0);
+  const end = zonedLocalToUtc("America/Chicago", y, m, d, 18, 0);
+  if (start.getTime() < Date.now()) {
+    const s2 = zonedLocalToUtc("America/Chicago", y, m, d + 7, 7, 0);
+    const e2 = zonedLocalToUtc("America/Chicago", y, m, d + 7, 18, 0);
+    return { start: s2.toISOString(), end: e2.toISOString() };
+  }
+  return { start: start.toISOString(), end: end.toISOString() };
+}
+
+const { start: windowStart, end: windowEnd } = nextWeekdayChicago();
+
+const avail = await calendar.checkAvailability({
+  service_id: "new_patient",
+  window_start: windowStart,
+  window_end: windowEnd,
+  tz: "America/Chicago",
+});
+assert.equal(avail.ok, true);
+if (avail.ok) {
+  assert.ok(avail.slots.length > 0, "expected timezone-aware slots");
+  assert.equal(avail.timezone, "America/Chicago");
+
+  const slot = avail.slots[0]!;
+  const booked = await calendar.bookAppointment({
+    service_id: "new_patient",
+    start_iso: slot,
+    contact: {
+      name: "Test User",
+      phone: "+15551234567",
+      email: "test@example.com",
+      returning: false,
+    },
+  });
+  assert.equal(booked.ok, true);
+  if (booked.ok) {
+    const again = await calendar.bookAppointment({
+      service_id: "new_patient",
+      start_iso: slot,
+      contact: {
+        name: "Other",
+        phone: "+15559876543",
+        returning: false,
+      },
+    });
+    assert.equal(again.ok, false, "double book should fail");
+
+    const found = calendar.lookupAppointment({ phone: "5551234567" });
+    assert.equal(found.appointments.length, 1);
+
+    const canceled = await calendar.cancelAppointment({
+      appointment_id: booked.appointment.id,
+    });
+    assert.equal(canceled.ok, true);
+  }
+}
+
+const unknown = await calendar.checkAvailability({
+  service_id: "does_not_exist",
+  window_start: windowStart,
+  window_end: windowEnd,
+  tz: "UTC",
+});
+assert.equal(unknown.ok, false);
+
+closeDb();
+console.log("calendar.test.ts passed");

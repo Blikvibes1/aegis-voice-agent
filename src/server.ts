@@ -1,0 +1,322 @@
+import { serve } from "@hono/node-server";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { z } from "zod";
+import type { Context, Next } from "hono";
+
+import { getEnv, corsOrigins } from "./config/env.js";
+import { logger } from "./lib/logger.js";
+import { getDb, closeDb } from "./db/client.js";
+import { purgeExpiredSessions } from "./db/sessions.js";
+import { composePrompts } from "./lib/compose-prompts.js";
+import {
+  buildAgentConfig,
+  runSessionTurn,
+  resetSession,
+  getSystemPrompt,
+} from "./agent/runtime.js";
+import { inboundCall } from "./webhooks/inbound.js";
+import { vapiWebhook } from "./webhooks/vapi.js";
+import { retellWebhook } from "./webhooks/retell.js";
+import { twilioVoiceInbound, twilioGather } from "./webhooks/twilio-voice.js";
+import { twilioSmsInbound } from "./webhooks/twilio-sms.js";
+import { handleTool } from "./tools/handler.js";
+import { allToolDefinitions as toolDefinitions } from "./tools/schemas.js";
+import { requireApiKey } from "./middleware/auth.js";
+import { rateLimit, sweepRateLimitBuckets } from "./middleware/rate-limit.js";
+import { tenantMiddleware } from "./middleware/tenant.js";
+import { loadBusiness, listTenantIds } from "./services/business.js";
+import { adminRoutes } from "./admin/routes.js";
+import { setDefaultTenant, runWithTenantAsync } from "./lib/tenant.js";
+import { runReminders, runNoShowSweep } from "./jobs/reminders.js";
+import { runReviewRequests } from "./jobs/reviews.js";
+import { runRetentionPurge } from "./services/compliance.js";
+
+const MAX_BODY = 64 * 1024;
+
+const chatBodySchema = z.object({
+  session_id: z.string().min(1).max(128).default("local"),
+  message: z.string().min(1).max(4000),
+});
+
+async function limitBody(c: Context, next: Next) {
+  const len = Number(c.req.header("content-length") || 0);
+  if (len > MAX_BODY) {
+    return c.json({ error: "payload_too_large" }, 413);
+  }
+  return next();
+}
+
+export function createApp() {
+  const app = new Hono();
+  const env = getEnv();
+  const origins = corsOrigins();
+
+  app.use(
+    "*",
+    cors({
+      origin: (origin) => {
+        if (origins.length === 0) {
+          return env.NODE_ENV === "production" ? "" : origin || "*";
+        }
+        return origins.includes(origin) ? origin : "";
+      },
+      allowHeaders: [
+        "Content-Type",
+        "Authorization",
+        "X-Api-Key",
+        "X-Session-Id",
+        "X-Tenant-Id",
+      ],
+      allowMethods: ["GET", "POST", "OPTIONS"],
+    })
+  );
+
+  app.use("*", limitBody);
+  app.use("*", rateLimit);
+  app.use("*", tenantMiddleware);
+  app.use("*", requireApiKey);
+
+  app.get("/", (c) =>
+    c.json({
+      name: "aegis-voice-agent",
+      version: "2.4.1",
+      status: "ok",
+      tenants: listTenantIds(),
+      links: {
+        dashboard: "/admin/dashboard",
+        chat: "/app",
+        health: "/health",
+        ready: "/ready",
+      },
+    })
+  );
+
+  app.get("/app", (c) => {
+    const htmlPath = path.resolve(process.cwd(), "src/admin/chat.html");
+    return c.html(readFileSync(htmlPath, "utf8"));
+  });
+
+  app.get("/health", (c) => {
+    try {
+      getDb().prepare("SELECT 1").get();
+      return c.json({ ok: true, ts: new Date().toISOString(), db: "up" });
+    } catch (err) {
+      logger.error("health check failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return c.json({ ok: false, db: "down" }, 503);
+    }
+  });
+
+  app.get("/ready", (c) => {
+    try {
+      getDb().prepare("SELECT 1").get();
+      loadBusiness();
+      if (!getEnv().OPENAI_API_KEY) {
+        return c.json({ ok: false, reason: "missing_openai_key" }, 503);
+      }
+      return c.json({ ok: true });
+    } catch (err) {
+      return c.json(
+        {
+          ok: false,
+          reason: err instanceof Error ? err.message : String(err),
+        },
+        503
+      );
+    }
+  });
+
+  app.get("/prompt", async (c) => {
+    const force = c.req.query("refresh") === "1";
+    const text = await getSystemPrompt(force);
+    return c.text(text);
+  });
+
+  app.get("/config", async (c) => {
+    const cfg = await buildAgentConfig();
+    return c.json({
+      model: cfg.model,
+      temperature: cfg.temperature,
+      maxOutputTokens: cfg.maxOutputTokens,
+      tools: cfg.tools.map((t) => t.function.name),
+      business: {
+        name: cfg.business.business.name,
+        timezone: cfg.business.business.timezone,
+        hours: cfg.business.business.hours,
+        agent: cfg.business.agent.spoken_name,
+        services: cfg.business.services.map((s) => ({
+          id: s.id,
+          name: s.name,
+          duration_min: s.duration_min,
+        })),
+      },
+      system_chars: cfg.system.length,
+    });
+  });
+
+  app.get("/tools", (c) =>
+    c.json(
+      toolDefinitions.map((t) => ({
+        name: t.function.name,
+        description: t.function.description,
+      }))
+    )
+  );
+
+  app.post("/chat", async (c) => {
+    const raw = await c.req.json().catch(() => null);
+    const parsed = chatBodySchema.safeParse(raw);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_body", details: parsed.error.flatten() },
+        400
+      );
+    }
+    const { session_id, message } = parsed.data;
+    try {
+      const result = await runSessionTurn(session_id, message);
+      return c.json({
+        reply: result.assistantText,
+        session_id,
+        tools: result.toolTrace.map((t) => ({
+          name: t.name,
+          result: t.result,
+        })),
+        ended: result.ended,
+        transfer: result.transfer ?? null,
+      });
+    } catch (err) {
+      logger.error("chat failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return c.json({ error: "internal_error" }, 500);
+    }
+  });
+
+  app.post("/session/reset", async (c) => {
+    const raw = await c.req.json().catch(() => ({}));
+    const sessionId =
+      typeof (raw as { session_id?: string }).session_id === "string"
+        ? (raw as { session_id: string }).session_id
+        : "local";
+    resetSession(sessionId);
+    return c.json({ ok: true, session_id: sessionId });
+  });
+
+  app.post("/webhook/inbound", inboundCall);
+  app.post("/webhook/vapi", vapiWebhook);
+  app.post("/webhook/retell", retellWebhook);
+  app.post("/webhook/twilio/voice", twilioVoiceInbound);
+  app.post("/webhook/twilio/gather", twilioGather);
+  app.post("/webhook/twilio/sms", twilioSmsInbound);
+
+  app.post("/tools/:name", async (c) => {
+    const name = c.req.param("name");
+    const raw = await c.req.json().catch(() => ({}));
+    if (raw === null || typeof raw !== "object") {
+      return c.json({ error: "invalid_body" }, 400);
+    }
+    const result = await handleTool(name, raw);
+    return c.json(result);
+  });
+
+  app.route("/admin", adminRoutes());
+
+  if (env.NODE_ENV !== "production") {
+    app.get("/debug/store", (c) => {
+      const db = getDb();
+      const appointments = db
+        .prepare(
+          "SELECT * FROM appointments ORDER BY created_at DESC LIMIT 100"
+        )
+        .all();
+      const contacts = db
+        .prepare("SELECT * FROM contacts ORDER BY updated_at DESC LIMIT 100")
+        .all();
+      return c.json({ appointments, contacts });
+    });
+  }
+
+  app.notFound((c) => c.json({ error: "not_found" }, 404));
+  app.onError((err, c) => {
+    logger.error("unhandled", { error: err.message, stack: err.stack });
+    return c.json({ error: "internal_error" }, 500);
+  });
+
+  return app;
+}
+
+async function main() {
+  const env = getEnv();
+  setDefaultTenant(env.TENANT_ID);
+  getDb();
+  await composePrompts();
+  loadBusiness();
+
+  const app = createApp();
+
+  const server = serve(
+    { fetch: app.fetch, port: env.PORT, hostname: env.HOST },
+    (info) => {
+      logger.info("aegis listening", {
+        host: info.address,
+        port: info.port,
+        env: env.NODE_ENV,
+        tenant: env.TENANT_ID,
+      });
+    }
+  );
+
+  const jobInterval = env.JOB_INTERVAL_MS;
+  const sweep = setInterval(() => {
+    void (async () => {
+      try {
+        const n = purgeExpiredSessions();
+        if (n > 0) logger.info("purged sessions", { count: n });
+        sweepRateLimitBuckets();
+        for (const tid of listTenantIds()) {
+          await runWithTenantAsync(tid, async () => {
+            await runReminders(24);
+            await runNoShowSweep();
+            await runReviewRequests();
+            runRetentionPurge();
+          });
+        }
+      } catch (err) {
+        logger.error("background tick failed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    })();
+  }, jobInterval);
+
+  const shutdown = (signal: string) => {
+    logger.info("shutting down", { signal });
+    clearInterval(sweep);
+    server.close(() => {
+      closeDb();
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
+}
+
+const isDirectRun =
+  process.argv[1] &&
+  (import.meta.url === `file://${process.argv[1]}` ||
+    process.argv[1].endsWith("server.ts") ||
+    process.argv[1].endsWith("server.js"));
+
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

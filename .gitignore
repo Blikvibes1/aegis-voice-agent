@@ -1,0 +1,18 @@
+node_modules/
+dist/
+data/
+*.sqlite
+*.sqlite-*
+.env
+.env.local
+.DS_Store
+coverage/
+*.log
+
+# Runtime
+data/*.sqlite
+data/*.sqlite-*
+dist/
+.env
+.env.local
+node_modules/

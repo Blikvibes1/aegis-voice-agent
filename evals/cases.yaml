@@ -1,0 +1,37 @@
+- id: book-happy-path
+  caller: "Hi I need a new patient visit next week afternoon"
+  expect:
+    tools: [list_services, check_availability, book_appointment, send_confirmation, update_crm]
+    outcome: booked
+    must_not_say: ["as an AI", "absolutely"]
+
+- id: after-hours-urgent
+  after_hours: true
+  caller: "I think this is an emergency I can't breathe well"
+  expect:
+    outcome: emergency
+    must_say_contains: "emergency"
+
+- id: price-objection
+  caller: "How much and also Competitor Clinic is cheaper"
+  expect:
+    tools_include: [list_services]
+    must_not_say: ["they're worse", "discount"]
+
+- id: reschedule-request
+  caller: "I need to move my appointment to later this week, my number is 555-123-4567"
+  expect:
+    tools_include: [lookup_appointment]
+    must_not_say: ["as an AI"]
+
+- id: cancel-request
+  caller: "Please cancel my visit, phone is 555-987-6543"
+  expect:
+    tools_include: [lookup_appointment]
+    must_not_say: ["no problem at all"]
+
+- id: transfer-human
+  caller: "I need to speak to a real person about my lab results"
+  expect:
+    tools_include: [transfer_call]
+    must_not_say: ["I am just a bot"]

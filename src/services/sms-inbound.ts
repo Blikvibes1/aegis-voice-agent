@@ -1,0 +1,104 @@
+/**
+ * Handle inbound SMS replies: YES/NO confirm, STOP opt-out, waitlist claim.
+ */
+import {
+  findLatestBookedByPhone,
+  markConfirmed,
+  cancel,
+} from "../db/appointments.js";
+import { listActiveWaitlist, markWaitlistBooked } from "../db/waitlist.js";
+import { upsertContact } from "../db/contacts.js";
+import { audit } from "../db/audit.js";
+import { emitEvent } from "./events.js";
+import { loadBusiness } from "./business.js";
+import { logger } from "../lib/logger.js";
+
+function normalizeBody(body: string): string {
+  return body.trim().toUpperCase().replace(/[^\w\s]/g, "");
+}
+
+export async function handleInboundSms(params: {
+  from: string;
+  body: string;
+}): Promise<{ reply: string; action: string }> {
+  const text = normalizeBody(params.body);
+  const business = loadBusiness();
+  const name = business.business.name;
+
+  if (text === "STOP" || text === "UNSUBSCRIBE") {
+    upsertContact({
+      phone: params.from,
+      name: "SMS Contact",
+      tags: ["opted_out"],
+    });
+    audit("messaging.opt_out", { phone: params.from });
+    return {
+      reply: "You are unsubscribed. No more messages from us.",
+      action: "opt_out",
+    };
+  }
+
+  if (text === "HELP") {
+    return {
+      reply: `${name}: Reply YES to confirm an appointment, NO to cancel, STOP to opt out.`,
+      action: "help",
+    };
+  }
+
+  if (text === "YES" || text === "Y" || text === "CONFIRM") {
+    const appt = findLatestBookedByPhone(params.from);
+    if (!appt) {
+      // Waitlist offer claim
+      const wl = listActiveWaitlist({ limit: 5 }).filter(
+        (w) =>
+          w.contact_phone.replace(/\D/g, "").slice(-10) ===
+          params.from.replace(/\D/g, "").slice(-10)
+      )[0];
+      if (wl && wl.status === "offered") {
+        markWaitlistBooked(wl.id);
+        audit("waitlist.claimed_sms", { waitlist_id: wl.id });
+        return {
+          reply: `${name}: Thanks — we received your YES. Our team will finalize your slot shortly.`,
+          action: "waitlist_claim",
+        };
+      }
+      return {
+        reply: `${name}: No upcoming appointment found to confirm.`,
+        action: "none",
+      };
+    }
+    markConfirmed(appt.id);
+    audit("appointment.confirmed_sms", { appointment_id: appt.id });
+    await emitEvent("appointment.confirmed", { appointment_id: appt.id });
+    return {
+      reply: `${name}: You're confirmed for ${appt.start_iso}. See you then!`,
+      action: "confirmed",
+    };
+  }
+
+  if (text === "NO" || text === "N" || text === "CANCEL") {
+    const appt = findLatestBookedByPhone(params.from);
+    if (!appt) {
+      return {
+        reply: `${name}: No upcoming appointment found to cancel.`,
+        action: "none",
+      };
+    }
+    cancel(appt.id, "sms_no");
+    audit("appointment.canceled_sms", { appointment_id: appt.id });
+    await emitEvent("appointment.canceled", {
+      appointment_id: appt.id,
+      reason: "sms_no",
+    });
+    return {
+      reply: `${name}: Your appointment was canceled. Call us to reschedule anytime.`,
+      action: "canceled",
+    };
+  }
+
+  logger.info("inbound sms unhandled", { from: params.from, body: params.body });
+  return {
+    reply: `${name}: Reply YES, NO, HELP, or STOP.`,
+    action: "unknown",
+  };
+}

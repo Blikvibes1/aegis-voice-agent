@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AEGIS Owner Dashboard</title>
+  <style>
+    :root {
+      font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+      color: #0f172a;
+      background: #f1f5f9;
+      --card: #fff;
+      --border: #e2e8f0;
+      --muted: #64748b;
+      --accent: #0f172a;
+      --ok: #15803d;
+      --warn: #b45309;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.25rem; max-width: 1120px; margin-inline: auto; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+    h1 { font-size: 1.25rem; margin: 0; }
+    .badge { font-size: .75rem; background: #e2e8f0; padding: .2rem .5rem; border-radius: 999px; color: var(--muted); }
+    .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+    input, button, select {
+      padding: .5rem .7rem; border-radius: 8px; border: 1px solid var(--border);
+      font: inherit; background: #fff;
+    }
+    button { background: var(--accent); color: #fff; border: none; cursor: pointer; }
+    button.secondary { background: #fff; color: var(--accent); border: 1px solid var(--border); }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .75rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1rem; }
+    .card b { display: block; font-size: 1.5rem; margin-top: .25rem; }
+    .card span { color: var(--muted); font-size: .8rem; }
+    section { margin-top: 1.5rem; }
+    h2 { font-size: 1rem; margin: 0 0 .75rem; }
+    table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    th, td { text-align: left; padding: .55rem .7rem; border-bottom: 1px solid var(--border); font-size: .875rem; vertical-align: top; }
+    th { background: #f8fafc; color: var(--muted); font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    .muted { color: var(--muted); font-size: .85rem; }
+    .status { display: inline-block; padding: .15rem .45rem; border-radius: 6px; font-size: .75rem; background: #f1f5f9; }
+    .status.booked, .status.confirmed { background: #dcfce7; color: var(--ok); }
+    .status.open { background: #ffedd5; color: var(--warn); }
+    .status.canceled, .status.no_show { background: #fee2e2; color: #b91c1c; }
+    .err { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; padding: .6rem .8rem; border-radius: 8px; margin: .75rem 0; }
+    .okmsg { color: var(--ok); font-size: .85rem; }
+    nav a { color: var(--accent); text-decoration: none; font-size: .9rem; margin-right: .75rem; }
+    nav a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>AEGIS Owner Dashboard</h1>
+      <p class="muted" style="margin:.25rem 0 0">Tenant-scoped metrics and appointments</p>
+    </div>
+    <nav>
+      <a href="/admin/dashboard">Dashboard</a>
+      <a href="/app">Test chat</a>
+      <a href="/health">Health</a>
+      <span class="badge" id="ver">v2.4.1</span>
+    </nav>
+  </header>
+
+  <div class="row">
+    <input id="key" type="password" placeholder="API key" style="min-width:200px" autocomplete="off" />
+    <input id="tenant" type="text" placeholder="Tenant id (optional)" style="min-width:140px" />
+    <button id="save" type="button">Save</button>
+    <button id="refresh" class="secondary" type="button">Refresh</button>
+  </div>
+  <p class="muted" id="statusLine">Enter your API key, then Refresh.</p>
+  <div id="error" hidden class="err"></div>
+
+  <div class="grid" id="metrics" style="margin-top:1rem"></div>
+
+  <section>
+    <h2>Integrations</h2>
+    <div class="grid" id="integrations"></div>
+  </section>
+
+  <section>
+    <h2>Upcoming appointments</h2>
+    <table>
+      <thead><tr><th>When</th><th>Service</th><th>Contact</th><th>Status</th></tr></thead>
+      <tbody id="appts"><tr><td colspan="4" class="muted">Load data to view</td></tr></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Open tickets</h2>
+    <table>
+      <thead><tr><th>Subject</th><th>From</th><th>Status</th><th>Created</th></tr></thead>
+      <tbody id="tickets"><tr><td colspan="4" class="muted">Load data to view</td></tr></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Waitlist</h2>
+    <table>
+      <thead><tr><th>Name</th><th>Phone</th><th>Service</th><th>Status</th></tr></thead>
+      <tbody id="waitlist"><tr><td colspan="4" class="muted">Load data to view</td></tr></tbody>
+    </table>
+  </section>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const keyEl = $("key");
+    const tenantEl = $("tenant");
+    keyEl.value = localStorage.getItem("aegis_key") || "";
+    tenantEl.value = localStorage.getItem("aegis_tenant") || "";
+
+    $("save").onclick = () => {
+      localStorage.setItem("aegis_key", keyEl.value);
+      localStorage.setItem("aegis_tenant", tenantEl.value);
+      $("statusLine").textContent = "Saved. Refreshing…";
+      load();
+    };
+    $("refresh").onclick = load;
+
+    async function api(path) {
+      const headers = {};
+      if (keyEl.value) headers["X-Api-Key"] = keyEl.value;
+      if (tenantEl.value) headers["X-Tenant-Id"] = tenantEl.value;
+      const res = await fetch(path, { headers });
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); } catch { data = { raw: text }; }
+      if (!res.ok) throw new Error(data.error || text || res.statusText);
+      return data;
+    }
+
+    function fmtWhen(iso) {
+      try {
+        return new Date(iso).toLocaleString();
+      } catch { return iso; }
+    }
+
+    async function load() {
+      $("error").hidden = true;
+      $("statusLine").textContent = "Loading…";
+      try {
+        const m = await api("/admin/metrics?days=30");
+        $("metrics").innerHTML = [
+          ["Booked", m.appointments?.booked ?? 0],
+          ["Upcoming", m.appointments?.upcoming ?? 0],
+          ["No-shows", m.appointments?.no_show ?? 0],
+          ["Canceled", m.appointments?.canceled ?? 0],
+          ["SMS sent", m.messaging?.sms_sent ?? 0],
+          ["Transfers", m.calls?.transfers ?? 0],
+        ].map(([l, v]) => `<div class="card"><span>${l}</span><b>${v}</b></div>`).join("");
+
+        try {
+          const integ = await api("/admin/integrations");
+          const items = [
+            ["Twilio SMS", integ.sms?.twilio],
+            ["Google Calendar", integ.google_calendar?.enabled],
+            ["External calendar", integ.external_calendar],
+            ["Email", integ.email?.resend || integ.email?.postmark],
+            ["Payments", integ.payments],
+            ["Outbound webhooks", integ.outbound_webhooks],
+          ];
+          $("integrations").innerHTML = items.map(([n, on]) =>
+            `<div class="card"><span>${n}</span><b style="font-size:1rem;color:${on ? "var(--ok)" : "var(--muted)"}">${on ? "Connected" : "Off"}</b></div>`
+          ).join("");
+        } catch {
+          $("integrations").innerHTML = `<div class="muted">Could not load integrations</div>`;
+        }
+
+        const a = await api("/admin/appointments?limit=30");
+        const rows = (a.appointments || []).filter(x => x.status === "booked" || x.status === "confirmed");
+        $("appts").innerHTML = rows.length
+          ? rows.map(x => `<tr>
+              <td>${fmtWhen(x.start_iso)}</td>
+              <td>${x.service_id}${x.location_id ? `<div class="muted">${x.location_id}</div>` : ""}</td>
+              <td>${x.contact_name}<div class="muted">${x.contact_phone}</div></td>
+              <td><span class="status ${x.status}">${x.status}</span></td>
+            </tr>`).join("")
+          : `<tr><td colspan="4" class="muted">No upcoming appointments</td></tr>`;
+
+        const t = await api("/admin/tickets?status=open&limit=20");
+        $("tickets").innerHTML = (t.tickets || []).length
+          ? t.tickets.map(x => `<tr>
+              <td>${x.subject}</td>
+              <td>${x.contact_name || x.contact_phone || "—"}</td>
+              <td><span class="status open">${x.status}</span></td>
+              <td class="muted">${fmtWhen(x.created_at)}</td>
+            </tr>`).join("")
+          : `<tr><td colspan="4" class="muted">No open tickets</td></tr>`;
+
+        const w = await api("/admin/waitlist");
+        $("waitlist").innerHTML = (w.entries || []).length
+          ? w.entries.map(x => `<tr>
+              <td>${x.contact_name}</td>
+              <td>${x.contact_phone}</td>
+              <td>${x.service_id}</td>
+              <td><span class="status">${x.status}</span></td>
+            </tr>`).join("")
+          : `<tr><td colspan="4" class="muted">Waitlist empty</td></tr>`;
+
+        $("statusLine").innerHTML = `<span class="okmsg">Updated ${new Date().toLocaleTimeString()} · tenant ${m.tenant_id || "default"}</span>`;
+      } catch (e) {
+        $("error").hidden = false;
+        $("error").textContent = "Load failed: " + e.message;
+        $("statusLine").textContent = "Check API key and that the server is running.";
+      }
+    }
+
+    if (keyEl.value) load();
+  </script>
+</body>
+</html>

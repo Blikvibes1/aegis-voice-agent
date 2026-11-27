@@ -1,0 +1,145 @@
+business:
+  name: "Northline Studio"
+  spoken_name: "Northline"
+  vertical: healthcare
+  timezone: America/Chicago
+  phone: "+1-555-0100"
+  website: "https://northline.example"
+  hours:
+    mon-fri: "08:00-17:00"
+    sat: "09:00-13:00"
+    sun: closed
+  greeting: "Thank you for calling Northline Studio, this is Avery. How can I help you today?"
+  greeting_es: "Gracias por llamar a Northline Studio, habla Avery. ¿En qué puedo ayudarle?"
+
+agent:
+  spoken_name: Avery
+  voice_id: REPLACE_ME
+  languages: ["en", "es"]
+  default_language: en
+
+compliance:
+  recording_notice: true
+  tcpa: true
+  phi: true
+
+policy:
+  reschedule_hours: 24
+  hold_minutes: 15
+  allow_squeeze: false
+  deposit_required: true
+  price_match: false
+
+payments:
+  deposit_amount_cents: 5000
+  currency: usd
+
+reviews:
+  url: "https://northline.example/review"
+  sms_template: "Thanks for visiting Northline! Leave a quick review: https://northline.example/review"
+
+differentiators:
+  - "Same-week openings most weekdays"
+  - "Text confirmations and easy reschedule"
+  - "Evening hours on Thursday"
+
+disqualifiers:
+  - "We don't treat pediatric patients under 14"
+
+insurance_flow: "collect_payer_name_only"
+
+promos: []
+
+referrals:
+  - name: "City Pediatric Group"
+    phone: "+1-555-0199"
+
+locations:
+  - id: main
+    name: "Northline Main"
+    phone: "+1-555-0100"
+    timezone: America/Chicago
+    address: "100 Main St"
+    hours:
+      mon-fri: "08:00-17:00"
+      sat: "09:00-13:00"
+      sun: closed
+  - id: west
+    name: "Northline West"
+    phone: "+1-555-0101"
+    timezone: America/Chicago
+    address: "200 West Ave"
+    hours:
+      mon-fri: "09:00-18:00"
+      sat: closed
+      sun: closed
+
+services:
+  - id: new_patient
+    name: New patient visit
+    duration_min: 60
+    buffer_min: 10
+    margin: high
+  - id: follow_up
+    name: Follow-up
+    duration_min: 30
+    buffer_min: 5
+    margin: medium
+
+urgent_rules:
+  - "chest pain, trouble breathing, severe bleeding → emergency services"
+  - "same-day acute issue during hours → offer on-call transfer"
+
+staff:
+  - id: alex
+    name: Alex Rivera
+    transferable: true
+    phone: "+1-555-0110"
+    services: [new_patient, follow_up]
+    languages: [en, es]
+    locations: [main, west]
+  - id: jordan
+    name: Jordan Lee
+    transferable: true
+    phone: "+1-555-0111"
+    services: [follow_up]
+    languages: [en]
+    locations: [main]
+  - id: vip_desk
+    name: VIP Desk
+    transferable: true
+    phone: "+1-555-0112"
+    vip_only: true
+    languages: [en]
+
+routing:
+  default_staff_id: alex
+  by_service:
+    new_patient: alex
+    follow_up: jordan
+  by_language:
+    es: alex
+
+faq:
+  - question: "Do you accept new patients?"
+    answer: "Yes, we accept new patients most weekdays. I can check openings for you."
+    tags: [new, patients]
+    language: en
+  - question: "¿Aceptan pacientes nuevos?"
+    answer: "Sí, aceptamos pacientes nuevos la mayoría de los días laborables."
+    tags: [nuevos]
+    language: es
+  - question: "Where are you located?"
+    answer: "We have Main and West locations. Which is more convenient?"
+    tags: [location, address]
+    language: en
+  - question: "What are your hours?"
+    answer: "Weekdays 8 to 5, Saturday 9 to 1 at Main. West is weekdays 9 to 6."
+    tags: [hours]
+    language: en
+
+escalation:
+  human_handoff_phrases:
+    - "speak to a person"
+    - "real human"
+    - "manager"

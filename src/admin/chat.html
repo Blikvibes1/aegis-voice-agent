@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AEGIS Test Chat</title>
+  <style>
+    :root {
+      font-family: system-ui, sans-serif; color: #0f172a; background: #f1f5f9;
+      --border: #e2e8f0; --accent: #0f172a; --muted: #64748b; --bot: #e0e7ff; --user: #fff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; max-width: 720px; margin-inline: auto; padding: 1rem; min-height: 100vh; display: flex; flex-direction: column; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: .75rem; }
+    h1 { font-size: 1.15rem; margin: 0; }
+    a { color: var(--accent); font-size: .9rem; }
+    .row { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: .75rem; }
+    input, button, textarea {
+      padding: .5rem .7rem; border-radius: 8px; border: 1px solid var(--border); font: inherit;
+    }
+    button { background: var(--accent); color: #fff; border: none; cursor: pointer; }
+    button.secondary { background: #fff; color: var(--accent); border: 1px solid var(--border); }
+    #log {
+      flex: 1; background: #fff; border: 1px solid var(--border); border-radius: 12px;
+      padding: 1rem; overflow-y: auto; min-height: 320px; display: flex; flex-direction: column; gap: .65rem;
+    }
+    .msg { max-width: 85%; padding: .65rem .8rem; border-radius: 12px; font-size: .9rem; line-height: 1.4; }
+    .msg.user { align-self: flex-end; background: var(--accent); color: #fff; }
+    .msg.bot { align-self: flex-start; background: var(--bot); }
+    .msg .tools { margin-top: .4rem; font-size: .75rem; color: var(--muted); }
+    .composer { display: flex; gap: .5rem; margin-top: .75rem; }
+    .composer input { flex: 1; }
+    .muted { color: var(--muted); font-size: .85rem; }
+    .err { color: #b91c1c; font-size: .85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>AEGIS Test Chat</h1>
+    <a href="/admin/dashboard">Dashboard</a>
+  </header>
+  <div class="row">
+    <input id="key" type="password" placeholder="API key" style="min-width:180px" />
+    <input id="tenant" type="text" placeholder="Tenant" style="width:120px" />
+    <input id="session" type="text" placeholder="session id" value="local" style="width:100px" />
+    <button type="button" class="secondary" id="reset">Reset session</button>
+  </div>
+  <p class="muted">Talk to the receptionist agent over HTTP (same path as production /chat).</p>
+  <div id="log"></div>
+  <div class="composer">
+    <input id="msg" type="text" placeholder="Hi, I need a new patient visit next week…" />
+    <button type="button" id="send">Send</button>
+  </div>
+  <p id="hint" class="muted"></p>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    keyEl = $("key"); tenantEl = $("tenant");
+    $("key").value = localStorage.getItem("aegis_key") || "";
+    $("tenant").value = localStorage.getItem("aegis_tenant") || "";
+    const log = $("log");
+
+    function bubble(role, text, tools) {
+      const d = document.createElement("div");
+      d.className = "msg " + (role === "user" ? "user" : "bot");
+      d.textContent = text;
+      if (tools && tools.length) {
+        const t = document.createElement("div");
+        t.className = "tools";
+        t.textContent = "Tools: " + tools.map(x => x.name).join(", ");
+        d.appendChild(t);
+      }
+      log.appendChild(d);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    async function send() {
+      const message = $("msg").value.trim();
+      if (!message) return;
+      localStorage.setItem("aegis_key", $("key").value);
+      localStorage.setItem("aegis_tenant", $("tenant").value);
+      bubble("user", message);
+      $("msg").value = "";
+      $("hint").textContent = "Thinking…";
+      try {
+        const headers = { "Content-Type": "application/json" };
+        if ($("key").value) headers["X-Api-Key"] = $("key").value;
+        if ($("tenant").value) headers["X-Tenant-Id"] = $("tenant").value;
+        const res = await fetch("/chat", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ session_id: $("session").value || "local", message }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || res.statusText);
+        bubble("bot", data.reply || "(empty)", data.tools);
+        $("hint").textContent = data.ended ? "Call ended: " + (data.transfer ? "transfer" : "end") : "";
+      } catch (e) {
+        $("hint").innerHTML = `<span class="err">${e.message}</span>`;
+      }
+    }
+
+    $("send").onclick = send;
+    $("msg").addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+    $("reset").onclick = async () => {
+      try {
+        const headers = { "Content-Type": "application/json" };
+        if ($("key").value) headers["X-Api-Key"] = $("key").value;
+        await fetch("/session/reset", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ session_id: $("session").value || "local" }),
+        });
+        log.innerHTML = "";
+        $("hint").textContent = "Session reset.";
+      } catch (e) {
+        $("hint").textContent = e.message;
+      }
+    };
+  </script>
+</body>
+</html>

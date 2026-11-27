@@ -1,0 +1,264 @@
+import {
+  createAppointment,
+  hasConflict,
+  lookupByPhone,
+  reschedule,
+  cancel,
+  findAppointmentById,
+  listAppointments as listAppts,
+  setExternalEventId,
+  ConflictError,
+  NotFoundError,
+  type Appointment,
+} from "../db/appointments.js";
+import { upsertContact } from "../db/contacts.js";
+import {
+  getService,
+  listServices,
+  loadBusiness,
+  type ServiceDef,
+} from "./business.js";
+import { audit } from "../db/audit.js";
+import { logger } from "../lib/logger.js";
+import { generateOpenSlots, parseHoursConfig } from "../lib/hours.js";
+import { overlapsBusy } from "./google-calendar.js";
+import {
+  externalCalendarEnabled,
+  fetchExternalBusy,
+  createExternalEvent,
+  updateExternalEvent,
+  deleteExternalEvent,
+} from "./calendar-adapters.js";
+
+function addMinutes(iso: string, mins: number): string {
+  return new Date(new Date(iso).getTime() + mins * 60_000).toISOString();
+}
+
+export async function checkAvailability(params: {
+  service_id: string;
+  window_start: string;
+  window_end: string;
+  tz?: string;
+}): Promise<
+  | { ok: true; service_id: string; slots: string[]; timezone: string }
+  | { ok: false; error: string }
+> {
+  const svc = getService(params.service_id);
+  if (!svc) return { ok: false, error: "unknown_service" };
+
+  const business = loadBusiness();
+  const timeZone = params.tz || business.business.timezone || "UTC";
+  const start = new Date(params.window_start);
+  const end = new Date(params.window_end);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return { ok: false, error: "invalid_window" };
+  }
+  if (end <= start) return { ok: false, error: "invalid_window" };
+
+  const hours = parseHoursConfig(business.business.hours || {});
+  let busy: Awaited<ReturnType<typeof fetchExternalBusy>> = [];
+  if (externalCalendarEnabled()) {
+    busy = await fetchExternalBusy(params.window_start, params.window_end);
+  }
+
+  const slots = generateOpenSlots({
+    timeZone,
+    hours,
+    windowStart: start,
+    windowEnd: end,
+    intervalMin: 30,
+    durationMin: svc.duration_min,
+    bufferMin: svc.buffer_min,
+    maxSlots: 12,
+    isFree: (s, e) => {
+      if (hasConflict(s, e)) return false;
+      if (busy.length && overlapsBusy(s, e, busy)) return false;
+      return true;
+    },
+  });
+
+  return { ok: true, service_id: svc.id, slots, timezone: timeZone };
+}
+
+export async function bookAppointment(params: {
+  service_id: string;
+  start_iso: string;
+  contact: {
+    name: string;
+    phone: string;
+    email?: string;
+    returning: boolean;
+  };
+  notes?: string;
+}): Promise<
+  | { ok: true; appointment: Appointment }
+  | { ok: false; error: string }
+> {
+  const svc = getService(params.service_id);
+  if (!svc) return { ok: false, error: "unknown_service" };
+
+  const start = new Date(params.start_iso);
+  if (Number.isNaN(start.getTime())) return { ok: false, error: "invalid_start" };
+  if (start.getTime() <= Date.now()) return { ok: false, error: "start_in_past" };
+
+  const endIso = addMinutes(params.start_iso, svc.duration_min);
+  const business = loadBusiness();
+
+  // Re-check Google busy at book time
+  if (externalCalendarEnabled()) {
+    const busy = await fetchExternalBusy(params.start_iso, endIso);
+    if (overlapsBusy(params.start_iso, endIso, busy)) {
+      return { ok: false, error: "slot_taken" };
+    }
+  }
+
+  try {
+    const contact = upsertContact({
+      phone: params.contact.phone,
+      name: params.contact.name,
+      email: params.contact.email,
+      tags: params.contact.returning ? ["returning"] : ["new"],
+    });
+
+    const appointment = createAppointment({
+      service_id: params.service_id,
+      start_iso: params.start_iso,
+      end_iso: endIso,
+      contact_id: contact.id,
+      contact_name: params.contact.name,
+      contact_phone: params.contact.phone,
+      contact_email: params.contact.email,
+      notes: params.notes,
+    });
+
+    if (externalCalendarEnabled()) {
+      const eventId = await createExternalEvent({
+        summary: `${svc.name} — ${params.contact.name}`,
+        description: [
+          `Phone: ${params.contact.phone}`,
+          params.contact.email ? `Email: ${params.contact.email}` : null,
+          params.notes ? `Notes: ${params.notes}` : null,
+          `AEGIS id: ${appointment.id}`,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        start_iso: params.start_iso,
+        end_iso: endIso,
+        attendee_email: params.contact.email,
+        timezone: business.business.timezone,
+      });
+      if (eventId) setExternalEventId(appointment.id, eventId);
+    }
+
+    audit("appointment.booked", {
+      appointment_id: appointment.id,
+      service_id: params.service_id,
+      start_iso: params.start_iso,
+    });
+
+    logger.info("appointment booked", {
+      id: appointment.id,
+      service_id: params.service_id,
+    });
+
+    return { ok: true, appointment: findAppointmentById(appointment.id)! };
+  } catch (err) {
+    if (err instanceof ConflictError) return { ok: false, error: "slot_taken" };
+    throw err;
+  }
+}
+
+export function lookupAppointment(params: {
+  phone: string;
+  name?: string;
+  near_date?: string;
+}): { ok: true; appointments: Appointment[] } {
+  return {
+    ok: true,
+    appointments: lookupByPhone(params.phone, { near_date: params.near_date }),
+  };
+}
+
+export async function rescheduleAppointment(params: {
+  appointment_id: string;
+  new_start_iso: string;
+}): Promise<
+  | { ok: true; appointment: Appointment }
+  | { ok: false; error: string }
+> {
+  const existing = findAppointmentById(params.appointment_id);
+  if (!existing) return { ok: false, error: "not_found" };
+  const svc = getService(existing.service_id);
+  if (!svc) return { ok: false, error: "unknown_service" };
+
+  const endIso = addMinutes(params.new_start_iso, svc.duration_min);
+  const business = loadBusiness();
+
+  if (externalCalendarEnabled()) {
+    const busy = await fetchExternalBusy(params.new_start_iso, endIso);
+    if (overlapsBusy(params.new_start_iso, endIso, busy)) {
+      return { ok: false, error: "slot_taken" };
+    }
+  }
+
+  try {
+    const appointment = reschedule(
+      params.appointment_id,
+      params.new_start_iso,
+      endIso
+    );
+    if (appointment.external_event_id && externalCalendarEnabled()) {
+      await updateExternalEvent(appointment.external_event_id, {
+        start_iso: params.new_start_iso,
+        end_iso: endIso,
+        timezone: business.business.timezone,
+      });
+    }
+    audit("appointment.rescheduled", {
+      appointment_id: appointment.id,
+      new_start_iso: params.new_start_iso,
+    });
+    return { ok: true, appointment };
+  } catch (err) {
+    if (err instanceof ConflictError) return { ok: false, error: "slot_taken" };
+    if (err instanceof NotFoundError) return { ok: false, error: "not_found" };
+    throw err;
+  }
+}
+
+export async function cancelAppointment(params: {
+  appointment_id: string;
+  reason?: string;
+}): Promise<
+  | { ok: true; appointment: Appointment }
+  | { ok: false; error: string }
+> {
+  try {
+    const before = findAppointmentById(params.appointment_id);
+    const appointment = cancel(params.appointment_id, params.reason);
+    if (before?.external_event_id && externalCalendarEnabled()) {
+      await deleteExternalEvent(before.external_event_id);
+    }
+    audit("appointment.canceled", {
+      appointment_id: appointment.id,
+      reason: params.reason,
+    });
+    return { ok: true, appointment };
+  } catch (err) {
+    if (err instanceof NotFoundError) return { ok: false, error: "not_found" };
+    throw err;
+  }
+}
+
+export function servicesList(): ServiceDef[] {
+  return listServices();
+}
+
+export function listAppointments(opts?: {
+  status?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+}): Appointment[] {
+  return listAppts(opts);
+}

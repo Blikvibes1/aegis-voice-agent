@@ -1,0 +1,51 @@
+import { strict as assert } from "node:assert";
+import { openMemoryDb, closeDb } from "../src/db/client.js";
+import { setDefaultTenant } from "../src/lib/tenant.js";
+import * as crm from "../src/services/crm.js";
+
+process.env.OPENAI_API_KEY = "test-key";
+process.env.NODE_ENV = "test";
+process.env.TENANT_ID = "northline";
+setDefaultTenant("northline");
+openMemoryDb();
+
+const created = crm.upsertContactService({
+  phone: "+1 (555) 111-2222",
+  name: "Jordan Lee",
+  tags: ["lead"],
+  fields: { source: "web" },
+});
+assert.ok(created.contact.id);
+
+const found = crm.findContact({ phone: "5551112222" });
+assert.ok(found.contact);
+assert.equal(found.contact!.name, "Jordan Lee");
+
+const scored = crm.scoreLead({
+  contact_id: created.contact.id,
+  answers: { insurance: "BlueCross", goal: "new patient" },
+  intent: "book appointment",
+});
+assert.equal(scored.ok, true);
+if (scored.ok) {
+  assert.ok(scored.score >= 70);
+}
+
+const updated = crm.updateCrm({
+  contact_id: created.contact.id,
+  outcome: "qualified_unbooked",
+  summary: "Interested, will call back",
+});
+assert.equal(updated.ok, true);
+
+const again = crm.upsertContactService({
+  phone: "555-111-2222",
+  name: "Jordan L.",
+  tags: ["vip"],
+});
+assert.equal(again.contact.id, created.contact.id);
+assert.ok(again.contact.tags.includes("vip"));
+assert.ok(again.contact.tags.includes("lead"));
+
+closeDb();
+console.log("contacts.test.ts passed");

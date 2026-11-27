@@ -1,0 +1,128 @@
+import { getDb, nowIso, newId } from "./client.js";
+import { getTenantId } from "../lib/tenant.js";
+
+export type WaitlistStatus =
+  | "active"
+  | "offered"
+  | "booked"
+  | "expired"
+  | "canceled";
+
+export type WaitlistEntry = {
+  id: string;
+  tenant_id: string;
+  contact_id: string | null;
+  contact_name: string;
+  contact_phone: string;
+  contact_email: string | null;
+  service_id: string;
+  location_id: string | null;
+  preferred_window_start: string | null;
+  preferred_window_end: string | null;
+  notes: string | null;
+  status: WaitlistStatus;
+  offered_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type Row = WaitlistEntry;
+
+function map(r: Row): WaitlistEntry {
+  return { ...r };
+}
+
+export function addToWaitlist(input: {
+  contact_id?: string;
+  contact_name: string;
+  contact_phone: string;
+  contact_email?: string;
+  service_id: string;
+  location_id?: string;
+  preferred_window_start?: string;
+  preferred_window_end?: string;
+  notes?: string;
+}): WaitlistEntry {
+  const id = newId("wl");
+  const ts = nowIso();
+  const tenant = getTenantId();
+  getDb()
+    .prepare(
+      `INSERT INTO waitlist
+       (id, tenant_id, contact_id, contact_name, contact_phone, contact_email,
+        service_id, location_id, preferred_window_start, preferred_window_end,
+        notes, status, offered_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, ?, ?)`
+    )
+    .run(
+      id,
+      tenant,
+      input.contact_id ?? null,
+      input.contact_name,
+      input.contact_phone,
+      input.contact_email ?? null,
+      input.service_id,
+      input.location_id ?? null,
+      input.preferred_window_start ?? null,
+      input.preferred_window_end ?? null,
+      input.notes ?? null,
+      ts,
+      ts
+    );
+  return findWaitlistById(id)!;
+}
+
+export function findWaitlistById(id: string): WaitlistEntry | null {
+  const row = getDb()
+    .prepare("SELECT * FROM waitlist WHERE id = ? AND tenant_id = ?")
+    .get(id, getTenantId()) as Row | undefined;
+  return row ? map(row) : null;
+}
+
+export function listActiveWaitlist(opts?: {
+  service_id?: string;
+  location_id?: string;
+  limit?: number;
+}): WaitlistEntry[] {
+  let sql = `SELECT * FROM waitlist WHERE tenant_id = ? AND status = 'active'`;
+  const args: unknown[] = [getTenantId()];
+  if (opts?.service_id) {
+    sql += ` AND service_id = ?`;
+    args.push(opts.service_id);
+  }
+  if (opts?.location_id) {
+    sql += ` AND (location_id IS NULL OR location_id = ?)`;
+    args.push(opts.location_id);
+  }
+  sql += ` ORDER BY created_at ASC LIMIT ?`;
+  args.push(opts?.limit ?? 50);
+  return (getDb().prepare(sql).all(...(args as never[])) as Row[]).map(map);
+}
+
+export function markWaitlistOffered(id: string): void {
+  getDb()
+    .prepare(
+      `UPDATE waitlist SET status = 'offered', offered_at = ?, updated_at = ?
+       WHERE id = ? AND tenant_id = ?`
+    )
+    .run(nowIso(), nowIso(), id, getTenantId());
+}
+
+export function markWaitlistBooked(id: string): void {
+  getDb()
+    .prepare(
+      `UPDATE waitlist SET status = 'booked', updated_at = ?
+       WHERE id = ? AND tenant_id = ?`
+    )
+    .run(nowIso(), id, getTenantId());
+}
+
+export function cancelWaitlist(id: string): WaitlistEntry | null {
+  getDb()
+    .prepare(
+      `UPDATE waitlist SET status = 'canceled', updated_at = ?
+       WHERE id = ? AND tenant_id = ?`
+    )
+    .run(nowIso(), id, getTenantId());
+  return findWaitlistById(id);
+}
