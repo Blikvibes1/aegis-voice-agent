@@ -20,7 +20,7 @@ import {
 } from "./business.js";
 import { audit } from "../db/audit.js";
 import { logger } from "../lib/logger.js";
-import { generateOpenSlots, parseHoursConfig } from "../lib/hours.js";
+import { generateOpenSlots, parseHoursConfig, isWithinBusinessHours } from "../lib/hours.js";
 import { overlapsBusy } from "./google-calendar.js";
 import {
   externalCalendarEnabled,
@@ -58,7 +58,12 @@ export async function checkAvailability(params: {
   const hours = parseHoursConfig(business.business.hours || {});
   let busy: Awaited<ReturnType<typeof fetchExternalBusy>> = [];
   if (externalCalendarEnabled()) {
-    busy = await fetchExternalBusy(params.window_start, params.window_end);
+    try {
+      busy = await fetchExternalBusy(params.window_start, params.window_end);
+    } catch (err) {
+      logger.error("calendar availability unavailable", { error: err instanceof Error ? err.message : String(err) });
+      return { ok: false, error: "calendar_unavailable" };
+    }
   }
 
   const slots = generateOpenSlots({
@@ -103,12 +108,26 @@ export async function bookAppointment(params: {
 
   const endIso = addMinutes(params.start_iso, svc.duration_min);
   const business = loadBusiness();
+  const timeZone = business.business.timezone || "UTC";
+  const hours = parseHoursConfig(business.business.hours || {});
+  const occupiedEnd = new Date(start.getTime() + (svc.duration_min + svc.buffer_min) * 60_000);
+  if (
+    !isWithinBusinessHours(start, timeZone, hours) ||
+    !isWithinBusinessHours(new Date(occupiedEnd.getTime() - 1), timeZone, hours)
+  ) {
+    return { ok: false, error: "outside_business_hours" };
+  }
 
-  // Re-check Google busy at book time
+  // Re-check the external calendar at booking time; fail closed if it is unavailable.
   if (externalCalendarEnabled()) {
-    const busy = await fetchExternalBusy(params.start_iso, endIso);
-    if (overlapsBusy(params.start_iso, endIso, busy)) {
-      return { ok: false, error: "slot_taken" };
+    try {
+      const busy = await fetchExternalBusy(params.start_iso, occupiedEnd.toISOString());
+      if (overlapsBusy(params.start_iso, occupiedEnd.toISOString(), busy)) {
+        return { ok: false, error: "slot_taken" };
+      }
+    } catch (err) {
+      logger.error("calendar booking check unavailable", { error: err instanceof Error ? err.message : String(err) });
+      return { ok: false, error: "calendar_unavailable" };
     }
   }
 
@@ -147,7 +166,11 @@ export async function bookAppointment(params: {
         attendee_email: params.contact.email,
         timezone: business.business.timezone,
       });
-      if (eventId) setExternalEventId(appointment.id, eventId);
+      if (!eventId) {
+        cancel(appointment.id, "external_calendar_sync_failed");
+        return { ok: false, error: "calendar_sync_failed" };
+      }
+      setExternalEventId(appointment.id, eventId);
     }
 
     audit("appointment.booked", {
@@ -191,29 +214,50 @@ export async function rescheduleAppointment(params: {
   const svc = getService(existing.service_id);
   if (!svc) return { ok: false, error: "unknown_service" };
 
+  const newStart = new Date(params.new_start_iso);
+  if (Number.isNaN(newStart.getTime())) return { ok: false, error: "invalid_start" };
+  if (newStart.getTime() <= Date.now()) return { ok: false, error: "start_in_past" };
   const endIso = addMinutes(params.new_start_iso, svc.duration_min);
   const business = loadBusiness();
+  const timeZone = business.business.timezone || "UTC";
+  const hours = parseHoursConfig(business.business.hours || {});
+  const occupiedEnd = new Date(newStart.getTime() + (svc.duration_min + svc.buffer_min) * 60_000);
+  if (
+    !isWithinBusinessHours(newStart, timeZone, hours) ||
+    !isWithinBusinessHours(new Date(occupiedEnd.getTime() - 1), timeZone, hours)
+  ) {
+    return { ok: false, error: "outside_business_hours" };
+  }
 
+  if (hasConflict(params.new_start_iso, occupiedEnd.toISOString(), params.appointment_id)) {
+    return { ok: false, error: "slot_taken" };
+  }
   if (externalCalendarEnabled()) {
-    const busy = await fetchExternalBusy(params.new_start_iso, endIso);
-    if (overlapsBusy(params.new_start_iso, endIso, busy)) {
-      return { ok: false, error: "slot_taken" };
+    try {
+      const busy = await fetchExternalBusy(params.new_start_iso, occupiedEnd.toISOString());
+      if (overlapsBusy(params.new_start_iso, occupiedEnd.toISOString(), busy)) {
+        return { ok: false, error: "slot_taken" };
+      }
+    } catch (err) {
+      logger.error("calendar reschedule check unavailable", { error: err instanceof Error ? err.message : String(err) });
+      return { ok: false, error: "calendar_unavailable" };
     }
   }
 
   try {
+    if (existing.external_event_id && externalCalendarEnabled()) {
+      const synced = await updateExternalEvent(existing.external_event_id, {
+        start_iso: params.new_start_iso,
+        end_iso: endIso,
+        timezone: business.business.timezone,
+      });
+      if (!synced) return { ok: false, error: "calendar_sync_failed" };
+    }
     const appointment = reschedule(
       params.appointment_id,
       params.new_start_iso,
       endIso
     );
-    if (appointment.external_event_id && externalCalendarEnabled()) {
-      await updateExternalEvent(appointment.external_event_id, {
-        start_iso: params.new_start_iso,
-        end_iso: endIso,
-        timezone: business.business.timezone,
-      });
-    }
     audit("appointment.rescheduled", {
       appointment_id: appointment.id,
       new_start_iso: params.new_start_iso,
@@ -235,10 +279,11 @@ export async function cancelAppointment(params: {
 > {
   try {
     const before = findAppointmentById(params.appointment_id);
-    const appointment = cancel(params.appointment_id, params.reason);
     if (before?.external_event_id && externalCalendarEnabled()) {
-      await deleteExternalEvent(before.external_event_id);
+      const deleted = await deleteExternalEvent(before.external_event_id);
+      if (!deleted) return { ok: false, error: "calendar_sync_failed" };
     }
+    const appointment = cancel(params.appointment_id, params.reason);
     audit("appointment.canceled", {
       appointment_id: appointment.id,
       reason: params.reason,
