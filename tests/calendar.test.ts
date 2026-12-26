@@ -33,6 +33,7 @@ const { start: windowStart, end: windowEnd } = nextWeekdayChicago();
 
 const avail = await calendar.checkAvailability({
   service_id: "new_patient",
+  location_id: "main",
   window_start: windowStart,
   window_end: windowEnd,
   tz: "America/Chicago",
@@ -78,6 +79,8 @@ if (avail.ok) {
   const booked = await calendar.bookAppointment({
     service_id: "new_patient",
     start_iso: slot,
+    location_id: "main",
+    provider_id: "alex",
     contact: {
       name: "Test User",
       phone: "+15551234567",
@@ -90,6 +93,8 @@ if (avail.ok) {
     const again = await calendar.bookAppointment({
       service_id: "new_patient",
       start_iso: slot,
+      location_id: "main",
+      provider_id: "alex",
       contact: {
         name: "Other",
         phone: "+15559876543",
