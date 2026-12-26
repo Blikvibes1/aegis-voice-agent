@@ -48,6 +48,9 @@ export async function vapiWebhook(c: Context) {
 
   const message = (body.message as Record<string, unknown>) || body;
   const type = String(message.type || body.type || "");
+  const callContext = (message.call as Record<string, unknown>) || (body.call as Record<string, unknown>) || {};
+  const customer = (callContext.customer as Record<string, unknown>) || (message.customer as Record<string, unknown>) || {};
+  const callerPhone = String(customer.number || customer.phone_number || callContext.from_number || callContext.phone_number || message.from_number || body.from_number || "");
 
   // Assistant config bootstrap
   if (type === "assistant-request" || type === "assistant.request") {
@@ -92,7 +95,7 @@ export async function vapiWebhook(c: Context) {
           args = {};
         }
       }
-      const result = await handleTool(name, args);
+      const result = await handleTool(name, args, { callerPhone: callerPhone || undefined });
       results.push({
         toolCallId: tc.id || tc.toolCallId,
         result: JSON.stringify(result),
@@ -116,7 +119,7 @@ export async function vapiWebhook(c: Context) {
   }
 
   try {
-    const result = await runSessionTurn(callId, transcript);
+    const result = await runSessionTurn(callId, transcript, { callerPhone: callerPhone || undefined });
     return c.json({
       ok: true,
       message: result.assistantText,
