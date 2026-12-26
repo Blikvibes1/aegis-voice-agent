@@ -9,6 +9,7 @@ import { saveIntake } from "../db/intake.js";
 import { searchFaq as faqSearch } from "../db/faq.js";
 import { createTicket } from "../db/tickets.js";
 import { upsertContact, findContactById } from "../db/contacts.js";
+import { findAppointmentById } from "../db/appointments.js";
 import { emitEvent } from "../services/events.js";
 import { audit } from "../db/audit.js";
 import {
@@ -40,9 +41,32 @@ import {
 } from "./extra-schemas.js";
 import { logger } from "../lib/logger.js";
 
+export type ToolContext = { callerPhone?: string; trusted?: boolean };
+
+function phoneMatches(a: string, b: string): boolean {
+  const left = a.replace(/\D/g, "").slice(-10);
+  const right = b.replace(/\D/g, "").slice(-10);
+  return left.length >= 7 && right.length >= 7 && left === right;
+}
+
+function canAccessAppointment(id: string, context: ToolContext): boolean {
+  if (context.trusted) return true;
+  if (!context.callerPhone) return false;
+  const appointment = findAppointmentById(id);
+  return Boolean(appointment && phoneMatches(appointment.contact_phone, context.callerPhone));
+}
+
+function canAccessContact(id: string, context: ToolContext): boolean {
+  if (context.trusted) return true;
+  if (!context.callerPhone) return false;
+  const contact = findContactById(id);
+  return Boolean(contact && phoneMatches(contact.phone, context.callerPhone));
+}
+
 export async function handleTool(
   name: string,
-  args: unknown
+  args: unknown,
+  context: ToolContext = {}
 ): Promise<unknown> {
   const log = logger.child({ tool: name });
   try {
@@ -57,7 +81,9 @@ export async function handleTool(
       }
       case "book_appointment": {
         const a = bookAppointment.parse(args);
-        const result = await calendar.bookAppointment(a);
+        if (!context.trusted && !context.callerPhone) return { ok: false, error: "caller_identity_unverified" };
+        const booking = context.callerPhone ? { ...a, contact: { ...a.contact, phone: context.callerPhone } } : a;
+        const result = await calendar.bookAppointment(booking);
         if (result.ok) {
           await emitEvent("appointment.booked", {
             appointment_id: result.appointment.id,
@@ -67,10 +93,12 @@ export async function handleTool(
       }
       case "lookup_appointment": {
         const a = lookupAppointment.parse(args);
-        return calendar.lookupAppointment(a);
+        if (!context.trusted && !context.callerPhone) return { ok: false, error: "caller_identity_unverified" };
+        return calendar.lookupAppointment({ ...a, phone: context.callerPhone || a.phone });
       }
       case "reschedule_appointment": {
         const a = rescheduleAppointment.parse(args);
+        if (!canAccessAppointment(a.appointment_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
         const result = await calendar.rescheduleAppointment(a);
         if (result.ok) {
           await emitEvent("appointment.rescheduled", {
@@ -81,6 +109,7 @@ export async function handleTool(
       }
       case "cancel_appointment": {
         const a = cancelAppointment.parse(args);
+        if (!canAccessAppointment(a.appointment_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
         const result = await calendar.cancelAppointment(a);
         if (result.ok) {
           await emitEvent("appointment.canceled", {
@@ -97,18 +126,22 @@ export async function handleTool(
       }
       case "find_contact": {
         const a = findContact.parse(args);
-        return crm.findContact(a);
+        if (!context.trusted && !context.callerPhone) return { ok: false, error: "caller_identity_unverified" };
+        return crm.findContact({ ...a, phone: context.callerPhone || a.phone });
       }
       case "upsert_contact": {
         const a = upsertContactSchema.parse(args);
-        return crm.upsertContactService(a);
+        if (!context.trusted && !context.callerPhone) return { ok: false, error: "caller_identity_unverified" };
+        return crm.upsertContactService({ ...a, phone: context.callerPhone || a.phone });
       }
       case "score_lead": {
         const a = scoreLead.parse(args);
+        if (!canAccessContact(a.contact_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
         return crm.scoreLead(a);
       }
       case "update_crm": {
         const a = updateCrm.parse(args);
+        if (!canAccessContact(a.contact_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
         const result = crm.updateCrm(a);
         if (a.outcome === "qualified_unbooked") {
           await emitEvent("lead.qualified", { contact_id: a.contact_id });
@@ -117,6 +150,7 @@ export async function handleTool(
       }
       case "send_confirmation": {
         const a = sendConfirmation.parse(args);
+        if (!canAccessAppointment(a.appointment_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
         return messaging.sendConfirmation(a);
       }
       case "transfer_call": {
@@ -131,7 +165,8 @@ export async function handleTool(
       }
       case "join_waitlist": {
         const a = joinWaitlist.parse(args);
-        const result = waitlist.joinWaitlist(a);
+        if (!context.trusted && !context.callerPhone) return { ok: false, error: "caller_identity_unverified" };
+        const result = waitlist.joinWaitlist({ ...a, phone: context.callerPhone || a.phone });
         await emitEvent("waitlist.joined", { waitlist_id: result.entry.id });
         return result;
       }
@@ -160,6 +195,7 @@ export async function handleTool(
       }
       case "create_deposit_link": {
         const a = createDepositLink.parse(args);
+        if (!canAccessAppointment(a.appointment_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
         return payments.createDepositLink(a.appointment_id);
       }
       case "create_ticket": {
@@ -172,6 +208,7 @@ export async function handleTool(
       case "set_language": {
         const a = setLanguage.parse(args);
         if (a.contact_id) {
+          if (!canAccessContact(a.contact_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
           const c = findContactById(a.contact_id);
           if (c) {
             upsertContact({
