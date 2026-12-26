@@ -50,6 +50,11 @@ async function requireAdminRole(c: Context, next: Next) {
   return next();
 }
 
+async function requireAdminForMutation(c: Context, next: Next) {
+  if (c.req.method === "GET" || c.req.method === "OPTIONS") return next();
+  return requireAdminRole(c, next);
+}
+
 async function limitBody(c: Context, next: Next) {
   const len = Number(c.req.header("content-length") || 0);
   if (Number.isFinite(len) && len > MAX_BODY) {
@@ -112,6 +117,11 @@ export function createApp() {
 
   // PHI, credential management, tenant configuration and outbound campaign
   // controls are restricted to administrator keys.
+  // Operators may read operational records, but only administrators may
+  // perform state-changing appointment and ticket actions.
+  app.use("/admin/appointments/*", requireAdminForMutation);
+  app.use("/admin/tickets/*", requireAdminForMutation);
+
   for (const route of [
     "/admin/integrations",
     "/admin/compliance",
