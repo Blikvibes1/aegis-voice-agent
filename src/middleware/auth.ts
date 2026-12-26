@@ -1,5 +1,5 @@
 import type { Context, Next } from "hono";
-import { apiKeySet, getEnv } from "../config/env.js";
+import { apiKeySet } from "../config/env.js";
 import { lookupApiKey } from "../db/api-keys.js";
 
 function isPublic(path: string): boolean {
@@ -57,7 +57,6 @@ export async function requireApiKey(c: Context, next: Next) {
   }
 
   const keys = apiKeySet();
-  const env = getEnv();
   if (!header || !keys.has(header)) {
     return c.json({ error: "unauthorized" }, 401);
   }
