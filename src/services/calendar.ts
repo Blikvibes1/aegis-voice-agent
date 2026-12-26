@@ -52,7 +52,15 @@ export async function checkAvailability(params: {
   const business = loadBusiness() as ReturnType<typeof loadBusiness> & {
     staff?: Array<{ id: string; services?: string[]; locations?: string[] }>;
   };
-  const location = params.location_id ? getLocation(params.location_id) : null;
+  const configuredLocations = (business.locations || []) as Array<{ id: string }>;
+  if (configuredLocations.length > 1 && !params.location_id) {
+    return { ok: false, error: "location_required" };
+  }
+  const location = params.location_id
+    ? getLocation(params.location_id)
+    : configuredLocations.length === 1
+      ? getLocation(configuredLocations[0]!.id)
+      : null;
   if (params.location_id && !location) return { ok: false, error: "unknown_location" };
   const provider = params.provider_id
     ? business.staff?.find((staff) => staff.id === params.provider_id)
@@ -129,7 +137,15 @@ export async function bookAppointment(params: {
   const business = loadBusiness() as ReturnType<typeof loadBusiness> & {
     staff?: Array<{ id: string; services?: string[]; locations?: string[] }>;
   };
-  const location = params.location_id ? getLocation(params.location_id) : null;
+  const configuredLocations = (business.locations || []) as Array<{ id: string }>;
+  if (configuredLocations.length > 1 && !params.location_id) {
+    return { ok: false, error: "location_required" };
+  }
+  const location = params.location_id
+    ? getLocation(params.location_id)
+    : configuredLocations.length === 1
+      ? getLocation(configuredLocations[0]!.id)
+      : null;
   if (params.location_id && !location) return { ok: false, error: "unknown_location" };
   const provider = params.provider_id
     ? business.staff?.find((staff) => staff.id === params.provider_id)
