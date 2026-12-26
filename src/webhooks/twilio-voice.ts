@@ -67,8 +67,25 @@ async function parseForm(c: Context): Promise<Record<string, string>> {
   return json as Record<string, string>;
 }
 
+export function verifyTwilioRequest(
+  c: Context,
+  params: Record<string, string>
+): boolean {
+  const incoming = new URL(c.req.url);
+  const configured = new URL(getEnv().PUBLIC_BASE_URL);
+  const canonicalUrl = `${configured.origin}${incoming.pathname}${incoming.search}`;
+  return verifyTwilioSignature(
+    canonicalUrl,
+    params,
+    c.req.header("x-twilio-signature")
+  );
+}
+
 export async function twilioVoiceInbound(c: Context) {
-  await parseForm(c);
+  const params = await parseForm(c);
+  if (!verifyTwilioRequest(c, params)) {
+    return c.text("Invalid Twilio signature", 401);
+  }
   const business = loadBusiness();
   const base = getEnv().PUBLIC_BASE_URL.replace(/\/$/, "");
   const gatherUrl = `${base}/webhook/twilio/gather`;
@@ -84,6 +101,9 @@ export async function twilioVoiceInbound(c: Context) {
 
 export async function twilioGather(c: Context) {
   const params = await parseForm(c);
+  if (!verifyTwilioRequest(c, params)) {
+    return c.text("Invalid Twilio signature", 401);
+  }
   const callSid = params.CallSid || params.call_sid || "twilio-unknown";
   const speech = (params.SpeechResult || params.speech_result || "").trim();
   const base = getEnv().PUBLIC_BASE_URL.replace(/\/$/, "");
