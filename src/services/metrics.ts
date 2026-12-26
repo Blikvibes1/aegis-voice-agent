@@ -105,7 +105,7 @@ export function getMetrics(windowDays = 30): MetricsSnapshot {
     since
   );
   const transfers = countWhere(
-    `SELECT COUNT(*) as n FROM audit_log WHERE tenant_id = ? AND action = 'call.transfer' AND created_at >= ?`,
+    `SELECT COUNT(*) as n FROM audit_log WHERE tenant_id = ? AND action = 'call.transfer.requested' AND created_at >= ?`,
     tenant,
     since
   );
