@@ -33,7 +33,7 @@ export const captureIntake = z
     allergies: z.string().max(300).optional(),
     medications: z.string().max(300).optional(),
     consent_recorded: z.boolean().optional(),
-    raw_fields: z.record(z.string()).optional(),
+    raw_fields: z.record(z.string(), z.string()).optional(),
   })
   .strict();
 
