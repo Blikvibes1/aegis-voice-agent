@@ -6,13 +6,11 @@ type Bucket = { count: number; resetAt: number };
 const buckets = new Map<string, Bucket>();
 
 function clientKey(c: Context): string {
-  const apiKey =
-    c.req.header("x-api-key") ||
-    (c.req.header("authorization") || "").replace(/^Bearer\s+/i, "");
-  if (apiKey) return `k:${apiKey.slice(0, 16)}`;
-  const fwd = c.req.header("x-forwarded-for");
-  if (fwd) return `ip:${fwd.split(",")[0]!.trim()}`;
-  return `ip:${c.req.header("x-real-ip") || "unknown"}`;
+  const auth = c.get("auth");
+  if (auth?.key_id) return `key:${auth.key_id}`;
+  // All unauthenticated, provider-signed webhooks share a bucket. Do not
+  // let callers rotate arbitrary X-Api-Key/X-Forwarded-For values to evade it.
+  return "public";
 }
 
 export async function rateLimit(c: Context, next: Next) {
