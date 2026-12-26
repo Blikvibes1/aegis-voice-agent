@@ -42,6 +42,14 @@ const chatBodySchema = z.object({
   message: z.string().min(1).max(4000),
 });
 
+async function requireAdminRole(c: Context, next: Next) {
+  const role = c.get("auth")?.role;
+  if (role !== "admin" && role !== "legacy") {
+    return c.json({ error: "forbidden" }, 403);
+  }
+  return next();
+}
+
 async function limitBody(c: Context, next: Next) {
   const len = Number(c.req.header("content-length") || 0);
   if (Number.isFinite(len) && len > MAX_BODY) {
@@ -101,6 +109,27 @@ export function createApp() {
   app.use("*", requireApiKey);
   app.use("*", tenantMiddleware);
   app.use("*", rateLimit);
+
+  // PHI, credential management, tenant configuration and outbound campaign
+  // controls are restricted to administrator keys.
+  for (const route of [
+    "/admin/integrations",
+    "/admin/compliance",
+    "/admin/transcripts",
+    "/admin/transcripts/*",
+    "/admin/audit",
+    "/admin/tenants",
+    "/admin/business",
+    "/admin/business/*",
+    "/admin/api-keys",
+    "/admin/api-keys/*",
+    "/admin/outbound/*",
+    "/admin/jobs/*",
+    "/admin/faq",
+    "/admin/faq/*",
+  ]) {
+    app.use(route, requireAdminRole);
+  }
 
   app.get("/", (c) =>
     c.json({
