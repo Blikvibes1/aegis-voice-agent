@@ -12,6 +12,7 @@ openMemoryDb();
 const created = crm.upsertContactService({
   phone: "+1 (555) 111-2222",
   name: "Jordan Lee",
+  email: "jordan@example.com",
   tags: ["lead"],
   fields: { source: "web" },
 });
@@ -20,6 +21,8 @@ assert.ok(created.contact.id);
 const found = crm.findContact({ phone: "5551112222" });
 assert.ok(found.contact);
 assert.equal(found.contact!.name, "Jordan Lee");
+const foundByEmail = crm.findContact({ email: "JORDAN@example.com" });
+assert.equal(foundByEmail.contact?.id, created.contact.id);
 
 const scored = crm.scoreLead({
   contact_id: created.contact.id,
