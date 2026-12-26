@@ -8,14 +8,14 @@ export async function tenantMiddleware(c: Context, next: Next) {
   const envDefault = getEnv().TENANT_ID || "northline";
   setDefaultTenant(envDefault);
 
-  const header =
-    c.req.header("x-tenant-id") ||
-    c.req.query("tenant_id") ||
-    envDefault;
-
+  // Tenant selection is bound to the authenticated API key. Never trust
+  // caller-controlled tenant headers or query parameters.
+  const authenticatedTenant = c.get("tenantId" as never) as string | undefined;
   const allowed = listTenantIds();
   const tenantId =
-    allowed.length === 0 || allowed.includes(header) ? header : envDefault;
+    authenticatedTenant && (allowed.length === 0 || allowed.includes(authenticatedTenant))
+      ? authenticatedTenant
+      : envDefault;
 
   await runWithTenantAsync(tenantId, async () => {
     c.set("tenantId" as never, tenantId as never);
