@@ -4,7 +4,8 @@
 import OpenAI from "openai";
 import { composePrompts } from "../lib/compose-prompts.js";
 import { allToolDefinitions as toolDefinitions } from "../tools/schemas.js";
-import { handleTool } from "../tools/handler.js";
+import { handleTool, type ToolContext } from "../tools/handler.js";
+import { getTenantId } from "../lib/tenant.js";
 import { getEnv } from "../config/env.js";
 import { loadBusiness } from "../services/business.js";
 import { getSession, saveSession, deleteSession } from "../db/sessions.js";
@@ -101,7 +102,8 @@ function toOpenAIMessages(
 
 export async function runTurn(
   history: ChatMessage[],
-  userText: string
+  userText: string,
+  context: ToolContext = {}
 ): Promise<TurnResult> {
   const env = getEnv();
   const client = getClient();
@@ -156,7 +158,7 @@ export async function runTurn(
           args = {};
         }
 
-        const result = await handleTool(name, args);
+        const result = await handleTool(name, args, context);
         toolTrace.push({ name, args, result });
 
         if (name === "end_call") ended = true;
@@ -206,20 +208,36 @@ export async function runTurn(
   return { assistantText, messages: outHistory, toolTrace, ended, transfer };
 }
 
+const sessionLocks = new Map<string, Promise<void>>();
+
 export async function runSessionTurn(
   sessionId: string,
-  userText: string
+  userText: string,
+  context: ToolContext = {}
 ): Promise<TurnResult> {
-  const existing = getSession(sessionId);
-  const prior = (existing?.messages as ChatMessage[]) ?? [];
-  const result = await runTurn(prior, userText);
-  saveSession(sessionId, result.messages, {
-    last_tool_count: result.toolTrace.length,
-    ended: result.ended,
-  });
-  return result;
+  // Namespace persisted IDs by tenant because the current schema has a
+  // globally unique session primary key.
+  const storageId = `${getTenantId()}:${sessionId}`;
+  const previous = sessionLocks.get(storageId) || Promise.resolve();
+  let release!: () => void;
+  const lock = new Promise<void>((resolve) => { release = resolve; });
+  sessionLocks.set(storageId, lock);
+  await previous;
+  try {
+    const existing = getSession(storageId);
+    const prior = (existing?.messages as ChatMessage[]) ?? [];
+    const result = await runTurn(prior, userText, context);
+    saveSession(storageId, result.messages, {
+      last_tool_count: result.toolTrace.length,
+      ended: result.ended,
+    });
+    return result;
+  } finally {
+    if (sessionLocks.get(storageId) === lock) sessionLocks.delete(storageId);
+    release();
+  }
 }
 
 export function resetSession(sessionId: string): void {
-  deleteSession(sessionId);
+  deleteSession(`${getTenantId()}:${sessionId}`);
 }
