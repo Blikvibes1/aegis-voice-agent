@@ -41,7 +41,7 @@ export async function inboundCall(c: Context) {
   }
 
   try {
-    const result = await runSessionTurn(sessionId, text);
+    const result = await runSessionTurn(sessionId, text, { trusted: true });
     logger.info("inbound turn", {
       session_id: sessionId,
       tools: result.toolTrace.map((t) => t.name),
