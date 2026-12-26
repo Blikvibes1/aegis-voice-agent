@@ -66,6 +66,7 @@ export const upsertContact = z
   .object({
     phone: z.string().min(5).refine((value) => value.replace(/\D/g, "").length >= 7, "A valid phone number is required"),
     name: z.string().min(1),
+    email: z.string().email().optional(),
     tags: z.array(z.string()).optional(),
     fields: z.record(z.string()).optional(),
   })
@@ -255,6 +256,7 @@ export const toolDefinitions = [
         properties: {
           phone: { type: "string" },
           name: { type: "string" },
+          email: { type: "string" },
           tags: { type: "array", items: { type: "string" } },
           fields: { type: "object", additionalProperties: { type: "string" } },
         },
