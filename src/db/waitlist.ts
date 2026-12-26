@@ -99,22 +99,46 @@ export function listActiveWaitlist(opts?: {
   return (getDb().prepare(sql).all(...(args as never[])) as Row[]).map(map);
 }
 
-export function markWaitlistOffered(id: string): void {
-  getDb()
+export function findOfferedWaitlistByPhone(phone: string): WaitlistEntry | null {
+  const digits = phone.replace(/\D/g, "").slice(-10);
+  if (digits.length < 7) return null;
+  const row = getDb()
     .prepare(
-      `UPDATE waitlist SET status = 'offered', offered_at = ?, updated_at = ?
-       WHERE id = ? AND tenant_id = ?`
+      `SELECT * FROM waitlist
+       WHERE tenant_id = ? AND status = 'offered' AND contact_phone LIKE ?
+       ORDER BY offered_at DESC LIMIT 1`
     )
-    .run(nowIso(), nowIso(), id, getTenantId());
+    .get(getTenantId(), `%${digits}`) as Row | undefined;
+  return row ? map(row) : null;
 }
 
-export function markWaitlistBooked(id: string): void {
+export function markWaitlistOffered(id: string): boolean {
+  const result = getDb()
+    .prepare(
+      `UPDATE waitlist SET status = 'offered', offered_at = ?, updated_at = ?
+       WHERE id = ? AND tenant_id = ? AND status = 'active'`
+    )
+    .run(nowIso(), nowIso(), id, getTenantId());
+  return Number(result.changes) > 0;
+}
+
+export function resetWaitlistOffer(id: string): void {
+  getDb()
+    .prepare(
+      `UPDATE waitlist SET status = 'active', offered_at = NULL, updated_at = ?
+       WHERE id = ? AND tenant_id = ? AND status = 'offered'`
+    )
+    .run(nowIso(), id, getTenantId());
+}
+
+export function markWaitlistBooked(id: string): boolean {
   getDb()
     .prepare(
       `UPDATE waitlist SET status = 'booked', updated_at = ?
-       WHERE id = ? AND tenant_id = ?`
+       WHERE id = ? AND tenant_id = ? AND status = 'offered'`
     )
     .run(nowIso(), id, getTenantId());
+  return Number((getDb().prepare("SELECT changes() AS n").get() as { n: number }).n) > 0;
 }
 
 export function cancelWaitlist(id: string): WaitlistEntry | null {
