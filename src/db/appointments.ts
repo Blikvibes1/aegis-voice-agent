@@ -364,9 +364,10 @@ export function findLatestBookedByPhone(phone: string): Appointment | null {
       `SELECT * FROM appointments
        WHERE tenant_id = ?
          AND status IN ('booked', 'confirmed')
+         AND start_iso >= ?
          AND contact_phone LIKE ?
        ORDER BY start_iso ASC LIMIT 1`
     )
-    .get(getTenantId(), `%${digits}`) as ApptRow | undefined;
+    .get(getTenantId(), nowIso(), `%${digits}`) as ApptRow | undefined;
   return row ? mapRow(row) : null;
 }
