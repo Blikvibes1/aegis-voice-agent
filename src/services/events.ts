@@ -51,6 +51,8 @@ export async function emitEvent(
             : {}),
         },
         body: JSON.stringify(body),
+        // Do not let an unreachable integration stall appointment/call flows.
+        signal: AbortSignal.timeout(10_000),
       });
       recordOutboundWebhook({
         event,
