@@ -58,10 +58,6 @@ export async function requireApiKey(c: Context, next: Next) {
 
   const keys = apiKeySet();
   const env = getEnv();
-  if (env.NODE_ENV !== "production" && keys.size === 0) {
-    c.set("auth", { role: "admin" });
-    return next();
-  }
   if (!header || !keys.has(header)) {
     return c.json({ error: "unauthorized" }, 401);
   }
