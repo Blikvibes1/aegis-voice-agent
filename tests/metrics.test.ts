@@ -22,6 +22,7 @@ const windowEnd = zonedLocalToUtc("America/Chicago", y, m, d, 18, 0).toISOString
 
 const avail = await calendar.checkAvailability({
   service_id: "follow_up",
+  location_id: "main",
   window_start: windowStart,
   window_end: windowEnd,
   tz: "America/Chicago",
@@ -30,6 +31,7 @@ assert.equal(avail.ok, true);
 if (avail.ok && avail.slots[0]) {
   await calendar.bookAppointment({
     service_id: "follow_up",
+    location_id: "main",
     start_iso: avail.slots[0],
     contact: { name: "Metrics User", phone: "+15550001111", returning: true },
   });
