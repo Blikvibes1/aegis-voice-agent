@@ -31,7 +31,7 @@ export async function sendSmsRaw(
     !env.TWILIO_AUTH_TOKEN ||
     !env.TWILIO_FROM_NUMBER
   ) {
-    audit("messaging.sms_queued", { to, ...meta, reason: "provider_not_configured" });
+    audit("messaging.sms_not_sent", { to, ...meta, reason: "provider_not_configured" });
     return { ok: false, error: "sms_not_configured", mode: "audit_only" };
   }
 
