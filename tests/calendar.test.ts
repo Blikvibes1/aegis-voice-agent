@@ -105,6 +105,25 @@ if (avail.ok) {
       appointment_id: booked.appointment.id,
     });
     assert.equal(canceled.ok, true);
+
+    if (westAvail.ok) {
+      const located = await calendar.bookAppointment({
+        service_id: "new_patient",
+        start_iso: westAvail.slots[0]!,
+        location_id: "west",
+        provider_id: "alex",
+        contact: {
+          name: "West Location Test",
+          phone: "+15550001111",
+          returning: false,
+        },
+      });
+      assert.equal(located.ok, true);
+      if (located.ok) {
+        assert.equal(located.appointment.location_id, "west");
+        assert.equal(located.appointment.provider_id, "alex");
+      }
+    }
   }
 }
 
