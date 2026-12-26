@@ -56,10 +56,11 @@ export const cancelAppointment = z
 
 export const findContact = z
   .object({
-    phone: z.string().min(5).refine((value) => value.replace(/\D/g, "").length >= 7, "A valid phone number is required"),
+    phone: z.string().min(5).refine((value) => value.replace(/\D/g, "").length >= 7, "A valid phone number is required").optional(),
     email: z.string().email().optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => Boolean(value.phone || value.email), "A phone number or email is required");
 
 export const upsertContact = z
   .object({
@@ -240,7 +241,6 @@ export const toolDefinitions = [
           phone: { type: "string" },
           email: { type: "string" },
         },
-        required: ["phone"],
         additionalProperties: false,
       },
     },
