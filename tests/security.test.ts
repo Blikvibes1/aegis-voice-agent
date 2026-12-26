@@ -22,7 +22,7 @@ resetEnvCache();
 const url = "https://aegis.example/webhook/twilio/voice";
 const params = { CallSid: "CA123", From: "+15551234567" };
 const signed = url + Object.keys(params).sort().map((key) => key + params[key as keyof typeof params]).join("");
-const signature = createHmac("sha1", process.env.TWILIO_AUTH_TOKEN)
+const signature = createHmac("sha1", "twilio-test-token")
   .update(signed, "utf8")
   .digest("base64");
 assert.equal(verifyTwilioSignature(url, params, signature), true);
