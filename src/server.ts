@@ -75,9 +75,9 @@ export function createApp() {
   );
 
   app.use("*", limitBody);
-  app.use("*", rateLimit);
-  app.use("*", tenantMiddleware);
   app.use("*", requireApiKey);
+  app.use("*", tenantMiddleware);
+  app.use("*", rateLimit);
 
   app.get("/", (c) =>
     c.json({
