@@ -6,27 +6,21 @@ export function transferCall(params: {
   staff_id: string;
   summary: string;
 }):
-  | { ok: true; transferred: true; staff_id: string; staff_name: string; summary: string }
   | { ok: false; error: string } {
   const staff = getStaff(params.staff_id);
   if (!staff) return { ok: false, error: "unknown_staff" };
   if (!staff.transferable) return { ok: false, error: "staff_not_transferable" };
 
-  audit("call.transfer", {
+  // A request is not a completed handoff. Provider-specific dial/transfer
+  // actions are not wired yet, so report this honestly instead of claiming
+  // the caller was connected to a human.
+  audit("call.transfer.requested", {
     staff_id: staff.id,
     summary: params.summary.slice(0, 500),
   });
-  logger.info("transfer requested", { staff_id: staff.id });
-
-  return {
-    ok: true,
-    transferred: true,
-    staff_id: staff.id,
-    staff_name: staff.name,
-    summary: params.summary,
-  };
+  logger.warn("human handoff unavailable for configured provider", { staff_id: staff.id });
+  return { ok: false, error: "provider_handoff_not_implemented" };
 }
-
 export function endCall(params: { reason: string }): {
   ok: true;
   ended: true;
