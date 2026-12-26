@@ -24,6 +24,7 @@ export function findContact(params: {
 export function upsertContactService(params: {
   phone: string;
   name: string;
+  email?: string;
   tags?: string[];
   fields?: Record<string, string>;
 }): { ok: true; contact: Contact } {
