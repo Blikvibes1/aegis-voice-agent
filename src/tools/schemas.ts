@@ -21,7 +21,7 @@ export const bookAppointment = z
     contact: z
       .object({
         name: z.string().min(1),
-        phone: z.string().min(5),
+        phone: z.string().min(5).refine((value) => value.replace(/\\D/g, "").length >= 7, "A valid phone number is required"),
         email: z.string().email().optional(),
         returning: z.boolean(),
       })
@@ -32,7 +32,7 @@ export const bookAppointment = z
 
 export const lookupAppointment = z
   .object({
-    phone: z.string().min(5),
+    phone: z.string().min(5).refine((value) => value.replace(/\\D/g, "").length >= 7, "A valid phone number is required"),
     name: z.string().optional(),
     near_date: z.string().optional(),
   })
@@ -54,14 +54,14 @@ export const cancelAppointment = z
 
 export const findContact = z
   .object({
-    phone: z.string().min(5),
+    phone: z.string().min(5).refine((value) => value.replace(/\\D/g, "").length >= 7, "A valid phone number is required"),
     email: z.string().email().optional(),
   })
   .strict();
 
 export const upsertContact = z
   .object({
-    phone: z.string().min(5),
+    phone: z.string().min(5).refine((value) => value.replace(/\\D/g, "").length >= 7, "A valid phone number is required"),
     name: z.string().min(1),
     tags: z.array(z.string()).optional(),
     fields: z.record(z.string()).optional(),
