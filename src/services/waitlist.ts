@@ -3,6 +3,7 @@ import {
   listActiveWaitlist,
   markWaitlistOffered,
   markWaitlistBooked,
+  resetWaitlistOffer,
   cancelWaitlist,
   findWaitlistById,
 } from "../db/waitlist.js";
@@ -49,16 +50,25 @@ export async function offerOpenSlot(params: {
   });
   let offered = 0;
   for (const c of candidates) {
-    const body = `${name}: A ${params.service_id} opening appeared at ${params.start_iso}. Reply YES to claim or STOP to leave the waitlist.`;
+    // Reserve the offer before sending so overlapping workers cannot
+    // promise the same opening to several people.
+    if (!markWaitlistOffered(c.id)) continue;
+    const body = name + ": A " + params.service_id + " opening appeared at " +
+      params.start_iso + ". Reply YES to claim or STOP to leave the waitlist.";
     const result = await sendSmsRaw(c.contact_phone, body);
-    markWaitlistOffered(c.id);
+    if (!result.ok) {
+      resetWaitlistOffer(c.id);
+      logger.warn("waitlist offer delivery failed", { waitlist_id: c.id, error: result.error });
+      continue;
+    }
     audit("waitlist.offered", {
       waitlist_id: c.id,
       start_iso: params.start_iso,
       sms_mode: result.mode,
     });
-    offered += 1;
+    offered = 1;
     logger.info("waitlist offer sent", { waitlist_id: c.id });
+    break;
   }
   return { offered };
 }
