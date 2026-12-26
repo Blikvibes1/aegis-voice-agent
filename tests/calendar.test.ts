@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { openMemoryDb, closeDb } from "../src/db/client.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import * as calendar from "../src/services/calendar.js";
-import { zonedLocalToUtc } from "../src/lib/hours.js";
+import { zonedLocalToUtc, zonedParts } from "../src/lib/hours.js";
 
 process.env.OPENAI_API_KEY = "test-key";
 process.env.NODE_ENV = "test";
