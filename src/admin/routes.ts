@@ -62,7 +62,8 @@ export function adminRoutes(): Hono {
       },
       external_calendar: externalCalendarEnabled(),
       ms_graph: Boolean(env.MS_GRAPH_TOKEN && env.MS_CALENDAR_ID),
-      calendly: Boolean(env.CALENDLY_TOKEN),
+      calendly: false,
+      calendly_configured_but_not_supported: Boolean(env.CALENDLY_TOKEN),
       email: {
         resend: Boolean(env.RESEND_API_KEY && env.EMAIL_FROM),
         postmark: Boolean(env.POSTMARK_SERVER_TOKEN && env.EMAIL_FROM),
@@ -74,7 +75,9 @@ export function adminRoutes(): Hono {
             env.TWILIO_FROM_NUMBER
         ),
       },
-      payments: Boolean(env.STRIPE_SECRET_KEY || env.PAYMENT_LINK_TEMPLATE),
+      payments: false,
+      payment_links_configured: Boolean(env.STRIPE_SECRET_KEY || env.PAYMENT_LINK_TEMPLATE),
+      payment_webhook_reconciliation: false,
       outbound_webhooks: Boolean(env.OUTBOUND_WEBHOOK_URL),
     });
   });
