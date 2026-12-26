@@ -85,7 +85,6 @@ export function createApp() {
       name: "aegis-voice-agent",
       version: "2.4.1",
       status: "ok",
-      tenants: listTenantIds(),
       links: {
         dashboard: "/admin/dashboard",
         chat: "/app",
@@ -276,7 +275,10 @@ async function main() {
   );
 
   const jobInterval = env.JOB_INTERVAL_MS;
+  let sweepRunning = false;
   const sweep = setInterval(() => {
+    if (sweepRunning) return;
+    sweepRunning = true;
     void (async () => {
       try {
         const n = purgeExpiredSessions();
@@ -294,6 +296,8 @@ async function main() {
         logger.error("background tick failed", {
           error: err instanceof Error ? err.message : String(err),
         });
+      } finally {
+        sweepRunning = false;
       }
     })();
   }, jobInterval);
