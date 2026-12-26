@@ -207,7 +207,7 @@ export function cancel(appointmentId: string, _reason?: string): Appointment {
   const ts = nowIso();
   getDb()
     .prepare(
-      `UPDATE appointments SET status = 'canceled', updated_at = ? WHERE id = ? AND tenant_id = ?`
+      `UPDATE appointments SET status = 'canceled', updated_at = ? WHERE id = ? AND tenant_id = ? AND status IN ('booked', 'confirmed')`
     )
     .run(ts, appointmentId, getTenantId());
   return findAppointmentById(appointmentId)!;
@@ -271,7 +271,7 @@ export function markNoShow(appointmentId: string): Appointment {
   }
   getDb()
     .prepare(
-      `UPDATE appointments SET status = 'no_show', updated_at = ? WHERE id = ? AND tenant_id = ?`
+      `UPDATE appointments SET status = 'no_show', updated_at = ? WHERE id = ? AND tenant_id = ? AND status IN ('booked', 'confirmed')`
     )
     .run(nowIso(), appointmentId, getTenantId());
   return findAppointmentById(appointmentId)!;
