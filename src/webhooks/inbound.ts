@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { z } from "zod";
+import { randomUUID } from "node:crypto";
 import { runSessionTurn } from "../agent/runtime.js";
 import { deleteSession } from "../db/sessions.js";
 import { loadBusiness } from "../services/business.js";
@@ -25,7 +26,7 @@ export async function inboundCall(c: Context) {
     body.session_id ||
     body.call_id ||
     c.req.header("x-session-id") ||
-    "default";
+    randomUUID();
 
   const text = (body.message || body.transcript || body.speech || "").trim();
   const business = loadBusiness();
