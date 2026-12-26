@@ -18,6 +18,8 @@ export const bookAppointment = z
   .object({
     service_id: z.string().min(1),
     start_iso: z.string().min(1),
+    location_id: z.string().optional(),
+    provider_id: z.string().optional(),
     contact: z
       .object({
         name: z.string().min(1),
@@ -158,6 +160,8 @@ export const toolDefinitions = [
         properties: {
           service_id: { type: "string" },
           start_iso: { type: "string" },
+          location_id: { type: "string" },
+          provider_id: { type: "string" },
           contact: {
             type: "object",
             properties: {
