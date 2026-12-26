@@ -1,11 +1,19 @@
 import type { Context } from "hono";
 import { handleInboundSms } from "../services/sms-inbound.js";
 import { logger } from "../lib/logger.js";
+import { verifyTwilioRequest } from "./twilio-voice.js";
 
 /** Twilio Messaging webhook — form-encoded From + Body */
 export async function twilioSmsInbound(c: Context) {
   try {
     const form = await c.req.parseBody();
+    const params = Object.fromEntries(
+      Object.entries(form)
+        .filter((entry): entry is [string, string] => typeof entry[1] === "string")
+    );
+    if (!verifyTwilioRequest(c, params)) {
+      return c.text("Invalid Twilio signature", 401);
+    }
     const from = String(form.From || form.from || "");
     const body = String(form.Body || form.body || "");
     if (!from || !body) {
