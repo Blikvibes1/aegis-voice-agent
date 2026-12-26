@@ -166,7 +166,7 @@ export async function handleTool(
       case "join_waitlist": {
         const a = joinWaitlist.parse(args);
         if (!context.trusted && !context.callerPhone) return { ok: false, error: "caller_identity_unverified" };
-        const result = waitlist.joinWaitlist({ ...a, phone: context.callerPhone || a.phone });
+        const result = waitlist.joinWaitlist({ ...a, contact_phone: context.callerPhone || a.contact_phone });
         await emitEvent("waitlist.joined", { waitlist_id: result.entry.id });
         return result;
       }
