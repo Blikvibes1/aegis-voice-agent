@@ -64,7 +64,7 @@ export async function checkAvailability(params: {
   if (provider?.locations && params.location_id && !provider.locations.includes(params.location_id)) {
     return { ok: false, error: "provider_unavailable" };
   }
-  const timeZone = params.tz || location?.timezone || business.business.timezone || "UTC";
+  const timeZone = location?.timezone || business.business.timezone || params.tz || "UTC";
   const start = new Date(params.window_start);
   const end = new Date(params.window_end);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
