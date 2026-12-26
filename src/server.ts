@@ -44,8 +44,30 @@ const chatBodySchema = z.object({
 
 async function limitBody(c: Context, next: Next) {
   const len = Number(c.req.header("content-length") || 0);
-  if (len > MAX_BODY) {
+  if (Number.isFinite(len) && len > MAX_BODY) {
     return c.json({ error: "payload_too_large" }, 413);
+  }
+
+  // Content-Length is client-controlled and may be absent (chunked requests).
+  // Inspect a clone so the downstream handler can still read the original body.
+  if (c.req.raw.body) {
+    const reader = c.req.raw.clone().body?.getReader();
+    if (reader) {
+      let size = 0;
+      try {
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          size += part.value.byteLength;
+          if (size > MAX_BODY) {
+            await reader.cancel();
+            return c.json({ error: "payload_too_large" }, 413);
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    }
   }
   return next();
 }
