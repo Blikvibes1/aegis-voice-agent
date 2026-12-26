@@ -55,7 +55,11 @@
     const $ = (id) => document.getElementById(id);
     const keyEl = $("key");
     const sessionEl = $("session");
-    sessionEl.value = crypto.randomUUID();
+    const newSessionId = () =>
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : "session-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+    sessionEl.value = newSessionId();
     const log = $("log");
 
     function bubble(role, text, tools) {
@@ -108,7 +112,7 @@
         });
         if (!res.ok) throw new Error("Session reset failed");
         log.replaceChildren();
-        sessionEl.value = crypto.randomUUID();
+        sessionEl.value = newSessionId();
         $("hint").textContent = "Session reset.";
       } catch (e) {
         $("hint").textContent = e instanceof Error ? e.message : String(e);
