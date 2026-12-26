@@ -193,7 +193,7 @@ export function reschedule(
     .prepare(
       `UPDATE appointments
        SET start_iso = ?, end_iso = ?, reminder_sent_at = NULL, updated_at = ?
-       WHERE id = ? AND tenant_id = ?`
+       WHERE id = ? AND tenant_id = ? AND status IN ('booked', 'confirmed')`
     )
     .run(newStartIso, newEndIso, ts, appointmentId, getTenantId());
   return findAppointmentById(appointmentId)!;
@@ -201,7 +201,9 @@ export function reschedule(
 
 export function cancel(appointmentId: string, _reason?: string): Appointment {
   const appt = findAppointmentById(appointmentId);
-  if (!appt) throw new NotFoundError("appointment_not_found");
+  if (!appt || !["booked", "confirmed"].includes(appt.status)) {
+    throw new NotFoundError("appointment_not_found");
+  }
   const ts = nowIso();
   getDb()
     .prepare(
@@ -217,7 +219,7 @@ export function listAppointments(opts?: {
   to?: string;
   limit?: number;
 }): Appointment[] {
-  const limit = Math.min(opts?.limit ?? 50, 200);
+  const limit = Math.min(Math.max(Math.floor(opts?.limit ?? 50), 1), 200);
   let sql = `SELECT * FROM appointments WHERE tenant_id = ?`;
   const args: unknown[] = [getTenantId()];
   if (opts?.status) {
@@ -264,7 +266,9 @@ export function markReminderSent(appointmentId: string): void {
 
 export function markNoShow(appointmentId: string): Appointment {
   const appt = findAppointmentById(appointmentId);
-  if (!appt) throw new NotFoundError("appointment_not_found");
+  if (!appt || !["booked", "confirmed"].includes(appt.status)) {
+    throw new NotFoundError("appointment_not_found");
+  }
   getDb()
     .prepare(
       `UPDATE appointments SET status = 'no_show', updated_at = ? WHERE id = ? AND tenant_id = ?`
