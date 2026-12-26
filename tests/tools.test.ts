@@ -26,7 +26,8 @@ const transfer = await handleTool("transfer_call", {
   staff_id: "alex",
   summary: "Caller needs clinical question answered",
 });
-assert.equal((transfer as { ok: boolean }).ok, true);
+assert.equal((transfer as { ok: boolean }).ok, false);
+assert.equal((transfer as { error: string }).error, "provider_handoff_not_implemented");
 
 const unknownStaff = await handleTool("transfer_call", {
   staff_id: "nobody",
