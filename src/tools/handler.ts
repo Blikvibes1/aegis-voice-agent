@@ -40,6 +40,7 @@ import {
   resolveTransfer,
 } from "./extra-schemas.js";
 import { logger } from "../lib/logger.js";
+import { loadBusiness } from "../services/business.js";
 
 export type ToolContext = { callerPhone?: string; trusted?: boolean };
 
@@ -180,6 +181,12 @@ export async function handleTool(
       }
       case "capture_intake": {
         const a = captureIntake.parse(args ?? {});
+        if (!context.trusted && !context.callerPhone) {
+          return { ok: false, error: "caller_identity_unverified" };
+        }
+        if (loadBusiness().compliance?.phi && a.consent_recorded !== true) {
+          return { ok: false, error: "consent_required" };
+        }
         const record = saveIntake(a);
         audit("intake.captured", { intake_id: record.id });
         return { ok: true, intake: record };
