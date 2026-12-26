@@ -3,6 +3,7 @@ import {
   markConfirmSent,
 } from "../db/appointments.js";
 import { getEnv } from "../config/env.js";
+import { findContactByPhone } from "../db/contacts.js";
 import { audit } from "../db/audit.js";
 import { logger } from "../lib/logger.js";
 import { loadBusiness } from "./business.js";
@@ -20,14 +21,18 @@ export async function sendSmsRaw(
   body: string,
   meta?: Record<string, unknown>
 ): Promise<{ ok: true; mode: string } | { ok: false; error: string; mode: string }> {
+  const contact = findContactByPhone(to);
+  if (contact?.tags.includes("opted_out")) {
+    return { ok: false, error: "sms_opted_out", mode: "blocked" };
+  }
   const env = getEnv();
   if (
     !env.TWILIO_ACCOUNT_SID ||
     !env.TWILIO_AUTH_TOKEN ||
     !env.TWILIO_FROM_NUMBER
   ) {
-    audit("messaging.sms_queued", { to, ...meta });
-    return { ok: true, mode: "audit_only" };
+    audit("messaging.sms_queued", { to, ...meta, reason: "provider_not_configured" });
+    return { ok: false, error: "sms_not_configured", mode: "audit_only" };
   }
 
   try {
@@ -162,13 +167,14 @@ async function confirmSms(
   body: string
 ): Promise<ConfirmResult> {
   const result = await sendSmsRaw(phone, body, { appointment_id: apptId });
+  if (!result.ok) return { ok: false, error: result.error };
   markConfirmSent(apptId);
   return {
     ok: true,
     sent: true,
     channel: "sms",
     to: phone,
-    mode: result.ok ? result.mode : "audit_only",
+    mode: result.mode,
   };
 }
 
@@ -188,19 +194,7 @@ async function confirmEmail(
       mode: result.mode,
     };
   }
-  audit("messaging.confirmation_queued", {
-    appointment_id: apptId,
-    channel: "email",
-    to: email,
-    reason: result.error,
-  });
-  return {
-    ok: true,
-    sent: true,
-    channel: "email",
-    to: email,
-    mode: "audit_only",
-  };
+  return { ok: false, error: result.error };
 }
 
 export async function sendConfirmation(params: {
