@@ -31,9 +31,7 @@ export async function twilioSmsInbound(c: Context) {
     logger.error("twilio sms webhook failed", {
       error: err instanceof Error ? err.message : String(err),
     });
-    return c.text("<Response></Response>", 200, {
-      "Content-Type": "text/xml",
-    });
+    return c.text("Temporary webhook processing failure", 500);
   }
 }
 
