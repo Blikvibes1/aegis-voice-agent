@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
+import { readdir, readFile, writeFile, mkdir, access } from "node:fs/promises";
 import path from "node:path";
 import { getTenantId } from "./tenant.js";
 import { parse as parseYaml } from "yaml";
@@ -58,16 +58,16 @@ function interpolate(text: string, vars: Record<string, string>): string {
 
 export async function loadBusinessRaw(): Promise<Record<string, unknown>> {
   const tenantPath = resolvePath(`./config/tenants/${getTenantId()}.yaml`);
+  let businessPath = tenantPath;
   try {
-    const tenantRaw = await readFile(tenantPath, "utf8");
-    return parseYaml(tenantRaw) as Record<string, unknown>;
+    await access(tenantPath);
   } catch {
-    const businessPath = resolvePath(
+    businessPath = resolvePath(
       process.env.BUSINESS_CONFIG_PATH || "./config/business.yaml"
     );
-    const raw = await readFile(businessPath, "utf8");
-    return parseYaml(raw) as Record<string, unknown>;
   }
+  const raw = await readFile(businessPath, "utf8");
+  return parseYaml(raw) as Record<string, unknown>;
 }
 
 export async function composePrompts(opts?: {
