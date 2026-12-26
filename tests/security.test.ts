@@ -1,0 +1,68 @@
+import { strict as assert } from "node:assert";
+import { createHmac } from "node:crypto";
+import { openMemoryDb, closeDb } from "../src/db/client.js";
+import { setDefaultTenant } from "../src/lib/tenant.js";
+import { resetEnvCache } from "../src/config/env.js";
+import { verifyTwilioSignature } from "../src/webhooks/twilio-voice.js";
+import { handleTool } from "../src/tools/handler.js";
+import {
+  addToWaitlist,
+  findOfferedWaitlistByPhone,
+  markWaitlistOffered,
+  markWaitlistBooked,
+  resetWaitlistOffer,
+} from "../src/db/waitlist.js";
+
+process.env.OPENAI_API_KEY = "test-key";
+process.env.NODE_ENV = "test";
+process.env.TENANT_ID = "northline";
+process.env.TWILIO_AUTH_TOKEN = "twilio-test-token";
+resetEnvCache();
+
+const url = "https://aegis.example/webhook/twilio/voice";
+const params = { CallSid: "CA123", From: "+15551234567" };
+const signed = url + Object.keys(params).sort().map((key) => key + params[key as keyof typeof params]).join("");
+const signature = createHmac("sha1", process.env.TWILIO_AUTH_TOKEN)
+  .update(signed, "utf8")
+  .digest("base64");
+assert.equal(verifyTwilioSignature(url, params, signature), true);
+assert.equal(verifyTwilioSignature(url, params, "invalid"), false);
+
+const invalidPhone = await handleTool("lookup_appointment", { phone: "not-a-phone" });
+assert.equal((invalidPhone as { error: string }).error, "invalid_arguments");
+
+const unverifiedLookup = await handleTool("lookup_appointment", { phone: "+15551234567" });
+assert.equal((unverifiedLookup as { error: string }).error, "caller_identity_unverified");
+
+const unverifiedBooking = await handleTool("book_appointment", {
+  service_id: "new_patient",
+  start_iso: new Date(Date.now() + 86_400_000).toISOString(),
+  contact: { name: "Test Caller", phone: "+15551234567", returning: false },
+});
+assert.equal((unverifiedBooking as { error: string }).error, "caller_identity_unverified");
+
+setDefaultTenant("northline");
+openMemoryDb();
+const entry = addToWaitlist({
+  contact_name: "Waitlist Test",
+  contact_phone: "+15551234567",
+  service_id: "new_patient",
+});
+assert.equal(markWaitlistOffered(entry.id), true);
+assert.equal(markWaitlistOffered(entry.id), false, "one slot must not be offered twice");
+assert.equal(findOfferedWaitlistByPhone("+15551234567")?.id, entry.id);
+assert.equal(markWaitlistBooked(entry.id), true);
+assert.equal(markWaitlistBooked(entry.id), false, "an offer can only be claimed once");
+assert.equal(findOfferedWaitlistByPhone("+15551234567"), null);
+
+const retry = addToWaitlist({
+  contact_name: "Waitlist Retry",
+  contact_phone: "+15557654321",
+  service_id: "new_patient",
+});
+assert.equal(markWaitlistOffered(retry.id), true);
+resetWaitlistOffer(retry.id);
+assert.equal(markWaitlistOffered(retry.id), true, "failed delivery can return to the active queue");
+
+closeDb();
+console.log("security.test.ts passed");
