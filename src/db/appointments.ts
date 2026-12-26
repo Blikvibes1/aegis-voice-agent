@@ -74,7 +74,7 @@ export function listBookedInRange(
     .prepare(
       `SELECT * FROM appointments
        WHERE tenant_id = ?
-         AND status = 'booked'
+         AND status IN ('booked', 'confirmed')
          AND start_iso < ?
          AND end_iso > ?`
     )
@@ -141,11 +141,12 @@ export function lookupByPhone(
   opts?: { near_date?: string }
 ): Appointment[] {
   const digits = phone.replace(/\D/g, "").slice(-10);
+  if (digits.length < 7) return [];
   const rows = getDb()
     .prepare(
       `SELECT * FROM appointments
        WHERE tenant_id = ?
-         AND status = 'booked'
+         AND status IN ('booked', 'confirmed')
          AND contact_phone LIKE ?
        ORDER BY start_iso ASC`
     )
@@ -231,7 +232,7 @@ export function listDueReminders(fromIso: string, toIso: string): Appointment[] 
     .prepare(
       `SELECT * FROM appointments
        WHERE tenant_id = ?
-         AND status = 'booked'
+         AND status IN ('booked', 'confirmed')
          AND reminder_sent_at IS NULL
          AND start_iso >= ?
          AND start_iso <= ?
@@ -266,7 +267,7 @@ export function listStaleBooked(beforeIso: string): Appointment[] {
     .prepare(
       `SELECT * FROM appointments
        WHERE tenant_id = ?
-         AND status = 'booked'
+         AND status IN ('booked', 'confirmed')
          AND end_iso < ?
        ORDER BY end_iso ASC
        LIMIT 100`
@@ -345,7 +346,7 @@ export function listDueReviews(beforeIso: string, afterIso: string): Appointment
     .prepare(
       `SELECT * FROM appointments
        WHERE tenant_id = ?
-         AND status IN ('completed', 'confirmed', 'booked')
+         AND status = 'completed'
          AND review_sent_at IS NULL
          AND end_iso >= ?
          AND end_iso <= ?
@@ -357,6 +358,7 @@ export function listDueReviews(beforeIso: string, afterIso: string): Appointment
 
 export function findLatestBookedByPhone(phone: string): Appointment | null {
   const digits = phone.replace(/\D/g, "").slice(-10);
+  if (digits.length < 7) return null;
   const row = getDb()
     .prepare(
       `SELECT * FROM appointments
