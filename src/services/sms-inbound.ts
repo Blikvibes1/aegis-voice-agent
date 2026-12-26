@@ -97,7 +97,7 @@ export async function handleInboundSms(params: {
     };
   }
 
-  logger.info("inbound sms unhandled", { from: params.from, body: params.body });
+  logger.info("inbound sms unhandled", { body_length: params.body.length });
   return {
     reply: `${name}: Reply YES, NO, HELP, or STOP.`,
     action: "unknown",
