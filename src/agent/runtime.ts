@@ -192,7 +192,9 @@ export async function runTurn(
           content: resultStr,
           tool_call_id: tc.id,
         });
+        if (ended) break;
       }
+      if (ended) break;
       continue;
     }
 
@@ -201,7 +203,10 @@ export async function runTurn(
     break;
   }
 
-  if (!assistantText && !ended) {
+  if (!assistantText && ended) {
+    assistantText = "Thank you for calling. Goodbye.";
+    outHistory.push({ role: "assistant", content: assistantText });
+  } else if (!assistantText) {
     assistantText = "One moment — how else can I help?";
     outHistory.push({ role: "assistant", content: assistantText });
   }
