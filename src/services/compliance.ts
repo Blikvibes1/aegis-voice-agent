@@ -25,35 +25,38 @@ export function getComplianceReport(): ComplianceReport {
   const recording = Boolean(business.compliance?.recording_notice);
   const recommendations: string[] = [];
 
-  if (phi && env.NODE_ENV === "production" && !env.ENCRYPTION_KEY) {
+  if (phi) {
     recommendations.push(
-      "Set ENCRYPTION_KEY for field-level encryption of sensitive columns in production PHI mode."
+      "Field-level encryption is not implemented. ENCRYPTION_KEY alone does not encrypt stored intake, contact, or transcript data; do not handle PHI with this build."
+    );
+    recommendations.push(
+      "Execute a BAA with the LLM provider and hosting vendor before any PHI processing."
+    );
+    recommendations.push(
+      "The current retention purge does not delete intake and contact records; define and implement PHI-specific retention before production use."
+    );
+  }
+  if (recording) {
+    recommendations.push(
+      "Recording notice/consent is not enforced in the provider call flow; disable recording until consent capture is implemented."
     );
   }
   if (phi && !env.BA_CONTACT_EMAIL) {
-    recommendations.push(
-      "Set BA_CONTACT_EMAIL for business-associate inquiries."
-    );
-  }
-  if (phi) {
-    recommendations.push(
-      "Execute a BAA with your LLM provider and hosting vendor before handling PHI in production."
-    );
+    recommendations.push("Set BA_CONTACT_EMAIL for business-associate inquiries.");
   }
 
   return {
     phi_mode: phi,
     recording_notice_required: recording,
-    encryption_at_rest:
-      env.ENCRYPTION_KEY || env.DATABASE_PATH.includes(":memory:")
-        ? env.ENCRYPTION_KEY
-          ? "app-level-key-configured"
-          : "memory"
+    encryption_at_rest: phi
+      ? "not_implemented"
+      : env.DATABASE_PATH.includes(":memory:")
+        ? "memory"
         : "filesystem-dependent",
     audit_retention_days: env.AUDIT_RETENTION_DAYS ?? 365,
     transcript_retention_days: env.TRANSCRIPT_RETENTION_DAYS ?? 90,
     recommendations,
-    ok: recommendations.filter((r) => r.startsWith("Set ")).length === 0,
+    ok: recommendations.length === 0,
   };
 }
 
