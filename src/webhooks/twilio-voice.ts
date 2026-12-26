@@ -118,7 +118,7 @@ export async function twilioGather(c: Context) {
   }
 
   try {
-    const result = await runSessionTurn(callSid, speech);
+    const result = await runSessionTurn(callSid, speech, { callerPhone: params.From || params.Caller || undefined });
     const reply = escapeXml(result.assistantText || "How else can I help?");
 
     if (result.ended) {
