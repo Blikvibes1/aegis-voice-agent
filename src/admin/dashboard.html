@@ -66,7 +66,6 @@
 
   <div class="row">
     <input id="key" type="password" placeholder="API key" style="min-width:200px" autocomplete="off" />
-    <input id="tenant" type="text" placeholder="Tenant id (optional)" style="min-width:140px" />
     <button id="save" type="button">Save</button>
     <button id="refresh" class="secondary" type="button">Refresh</button>
   </div>
@@ -107,14 +106,35 @@
   <script>
     const $ = (id) => document.getElementById(id);
     const keyEl = $("key");
-    const tenantEl = $("tenant");
-    keyEl.value = localStorage.getItem("aegis_key") || "";
-    tenantEl.value = localStorage.getItem("aegis_tenant") || "";
+
+    function make(tag, className, value) {
+      const el = document.createElement(tag);
+      if (className) el.className = className;
+      if (value !== undefined && value !== null) el.textContent = String(value);
+      return el;
+    }
+
+    function card(label, value, valueColor) {
+      const item = make("div", "card");
+      item.append(make("span", "", label), make("b", "", value));
+      if (valueColor) item.lastChild.style.color = valueColor;
+      return item;
+    }
+
+    function cell(value, className) {
+      return make("td", className || "", value ?? "—");
+    }
+
+    function setEmptyRow(target, message, columns) {
+      const tr = make("tr");
+      const td = make("td", "muted", message);
+      td.colSpan = columns;
+      tr.append(td);
+      target.replaceChildren(tr);
+    }
 
     $("save").onclick = () => {
-      localStorage.setItem("aegis_key", keyEl.value);
-      localStorage.setItem("aegis_tenant", tenantEl.value);
-      $("statusLine").textContent = "Saved. Refreshing…";
+      $("statusLine").textContent = "Connecting…";
       load();
     };
     $("refresh").onclick = load;
@@ -122,7 +142,6 @@
     async function api(path) {
       const headers = {};
       if (keyEl.value) headers["X-Api-Key"] = keyEl.value;
-      if (tenantEl.value) headers["X-Tenant-Id"] = tenantEl.value;
       const res = await fetch(path, { headers });
       const text = await res.text();
       let data;
@@ -132,9 +151,8 @@
     }
 
     function fmtWhen(iso) {
-      try {
-        return new Date(iso).toLocaleString();
-      } catch { return iso; }
+      const date = new Date(iso);
+      return Number.isNaN(date.getTime()) ? "Invalid date" : date.toLocaleString();
     }
 
     async function load() {
@@ -142,72 +160,93 @@
       $("statusLine").textContent = "Loading…";
       try {
         const m = await api("/admin/metrics?days=30");
-        $("metrics").innerHTML = [
+        const metricItems = [
           ["Booked", m.appointments?.booked ?? 0],
           ["Upcoming", m.appointments?.upcoming ?? 0],
           ["No-shows", m.appointments?.no_show ?? 0],
           ["Canceled", m.appointments?.canceled ?? 0],
           ["SMS sent", m.messaging?.sms_sent ?? 0],
           ["Transfers", m.calls?.transfers ?? 0],
-        ].map(([l, v]) => `<div class="card"><span>${l}</span><b>${v}</b></div>`).join("");
+        ];
+        $("metrics").replaceChildren(...metricItems.map(([label, value]) => card(label, value)));
 
         try {
           const integ = await api("/admin/integrations");
           const items = [
-            ["Twilio SMS", integ.sms?.twilio],
-            ["Google Calendar", integ.google_calendar?.enabled],
-            ["External calendar", integ.external_calendar],
-            ["Email", integ.email?.resend || integ.email?.postmark],
-            ["Payments", integ.payments],
-            ["Outbound webhooks", integ.outbound_webhooks],
+            ["Twilio SMS", !!integ.sms?.twilio],
+            ["Google Calendar", !!integ.google_calendar?.enabled],
+            ["External calendar", !!integ.external_calendar],
+            ["Email", !!(integ.email?.resend || integ.email?.postmark)],
+            ["Payments", !!integ.payments],
+            ["Outbound webhooks", !!integ.outbound_webhooks],
           ];
-          $("integrations").innerHTML = items.map(([n, on]) =>
-            `<div class="card"><span>${n}</span><b style="font-size:1rem;color:${on ? "var(--ok)" : "var(--muted)"}">${on ? "Connected" : "Off"}</b></div>`
-          ).join("");
+          $("integrations").replaceChildren(...items.map(([label, connected]) =>
+            card(label, connected ? "Connected" : "Off", connected ? "var(--ok)" : "var(--muted)")
+          ));
         } catch {
-          $("integrations").innerHTML = `<div class="muted">Could not load integrations</div>`;
+          $("integrations").replaceChildren(make("div", "muted", "Could not load integrations"));
         }
 
         const a = await api("/admin/appointments?limit=30");
         const rows = (a.appointments || []).filter(x => x.status === "booked" || x.status === "confirmed");
-        $("appts").innerHTML = rows.length
-          ? rows.map(x => `<tr>
-              <td>${fmtWhen(x.start_iso)}</td>
-              <td>${x.service_id}${x.location_id ? `<div class="muted">${x.location_id}</div>` : ""}</td>
-              <td>${x.contact_name}<div class="muted">${x.contact_phone}</div></td>
-              <td><span class="status ${x.status}">${x.status}</span></td>
-            </tr>`).join("")
-          : `<tr><td colspan="4" class="muted">No upcoming appointments</td></tr>`;
+        if (!rows.length) {
+          setEmptyRow($("appts"), "No upcoming appointments", 4);
+        } else {
+          $("appts").replaceChildren(...rows.map(x => {
+            const tr = make("tr");
+            tr.append(cell(fmtWhen(x.start_iso)));
+            const service = cell(x.service_id);
+            if (x.location_id) service.append(make("div", "muted", x.location_id));
+            tr.append(service);
+            const contact = cell(x.contact_name);
+            contact.append(make("div", "muted", x.contact_phone));
+            tr.append(contact);
+            const statusCell = make("td");
+            const status = make("span", "status " + (["booked", "confirmed"].includes(x.status) ? x.status : ""), x.status);
+            statusCell.append(status);
+            tr.append(statusCell);
+            return tr;
+          }));
+        }
 
         const t = await api("/admin/tickets?status=open&limit=20");
-        $("tickets").innerHTML = (t.tickets || []).length
-          ? t.tickets.map(x => `<tr>
-              <td>${x.subject}</td>
-              <td>${x.contact_name || x.contact_phone || "—"}</td>
-              <td><span class="status open">${x.status}</span></td>
-              <td class="muted">${fmtWhen(x.created_at)}</td>
-            </tr>`).join("")
-          : `<tr><td colspan="4" class="muted">No open tickets</td></tr>`;
+        const tickets = t.tickets || [];
+        if (!tickets.length) {
+          setEmptyRow($("tickets"), "No open tickets", 4);
+        } else {
+          $("tickets").replaceChildren(...tickets.map(x => {
+            const tr = make("tr");
+            tr.append(cell(x.subject), cell(x.contact_name || x.contact_phone || "—"));
+            const statusCell = make("td");
+            statusCell.append(make("span", "status open", x.status));
+            tr.append(statusCell, cell(fmtWhen(x.created_at), "muted"));
+            return tr;
+          }));
+        }
 
         const w = await api("/admin/waitlist");
-        $("waitlist").innerHTML = (w.entries || []).length
-          ? w.entries.map(x => `<tr>
-              <td>${x.contact_name}</td>
-              <td>${x.contact_phone}</td>
-              <td>${x.service_id}</td>
-              <td><span class="status">${x.status}</span></td>
-            </tr>`).join("")
-          : `<tr><td colspan="4" class="muted">Waitlist empty</td></tr>`;
+        const entries = w.entries || [];
+        if (!entries.length) {
+          setEmptyRow($("waitlist"), "Waitlist empty", 4);
+        } else {
+          $("waitlist").replaceChildren(...entries.map(x => {
+            const tr = make("tr");
+            tr.append(cell(x.contact_name), cell(x.contact_phone), cell(x.service_id));
+            const statusCell = make("td");
+            statusCell.append(make("span", "status", x.status));
+            tr.append(statusCell);
+            return tr;
+          }));
+        }
 
-        $("statusLine").innerHTML = `<span class="okmsg">Updated ${new Date().toLocaleTimeString()} · tenant ${m.tenant_id || "default"}</span>`;
+        $("statusLine").textContent = "Updated " + new Date().toLocaleTimeString() +
+          " · tenant " + (m.tenant_id || "default");
       } catch (e) {
         $("error").hidden = false;
-        $("error").textContent = "Load failed: " + e.message;
+        $("error").textContent = "Load failed: " + (e instanceof Error ? e.message : String(e));
         $("statusLine").textContent = "Check API key and that the server is running.";
       }
     }
-
-    if (keyEl.value) load();
   </script>
 </body>
 </html>
