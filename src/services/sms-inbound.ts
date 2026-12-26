@@ -25,7 +25,7 @@ export async function handleInboundSms(params: {
   const business = loadBusiness();
   const name = business.business.name;
 
-  if (text === "STOP" || text === "UNSUBSCRIBE") {
+  if (["STOP", "STOP ALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"].includes(text)) {
     upsertContact({
       phone: params.from,
       name: "SMS Contact",
