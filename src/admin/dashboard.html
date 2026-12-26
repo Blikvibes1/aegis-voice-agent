@@ -166,7 +166,7 @@
           ["No-shows", m.appointments?.no_show ?? 0],
           ["Canceled", m.appointments?.canceled ?? 0],
           ["SMS sent", m.messaging?.sms_sent ?? 0],
-          ["Transfers", m.calls?.transfers ?? 0],
+          ["Transfer requests", m.calls?.transfers ?? 0],
         ];
         $("metrics").replaceChildren(...metricItems.map(([label, value]) => card(label, value)));
 
