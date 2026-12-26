@@ -16,8 +16,7 @@ import {
 export function externalCalendarEnabled(): boolean {
   return (
     googleCalendarEnabled() ||
-    Boolean(getEnv().MS_GRAPH_TOKEN && getEnv().MS_CALENDAR_ID) ||
-    false
+    Boolean(getEnv().MS_GRAPH_TOKEN && getEnv().MS_CALENDAR_ID)
   );
 }
 
