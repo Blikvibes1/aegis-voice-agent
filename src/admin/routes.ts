@@ -138,7 +138,7 @@ export function adminRoutes(): Hono {
   });
 
   app.get("/contacts", (c) => {
-    const limit = Number(c.req.query("limit") || 50);
+    const limit = boundedLimit(c.req.query("limit"));
     return c.json({
       tenant_id: getTenantId(),
       contacts: listContacts(limit),
@@ -152,7 +152,7 @@ export function adminRoutes(): Hono {
 
   app.get("/tickets", (c) => {
     const status = c.req.query("status") || undefined;
-    const limit = Number(c.req.query("limit") || 50);
+    const limit = boundedLimit(c.req.query("limit"));
     return c.json({ tickets: listTickets({ status, limit }) });
   });
 
@@ -171,7 +171,7 @@ export function adminRoutes(): Hono {
   });
 
   app.get("/transcripts", (c) => {
-    const limit = Number(c.req.query("limit") || 50);
+    const limit = boundedLimit(c.req.query("limit"));
     return c.json({ transcripts: listTranscripts(limit) });
   });
 
@@ -261,7 +261,7 @@ export function adminRoutes(): Hono {
   );
 
   app.get("/audit", (c) => {
-    const limit = Number(c.req.query("limit") || 50);
+    const limit = boundedLimit(c.req.query("limit"));
     const action = c.req.query("action") || undefined;
     return c.json({
       tenant_id: getTenantId(),
