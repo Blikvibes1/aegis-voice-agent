@@ -180,7 +180,8 @@ export function createApp() {
     const { message } = parsed.data;
     const session_id = parsed.data.session_id || randomUUID();
     try {
-      const result = await runSessionTurn(session_id, message);
+      const auth = c.get("auth");
+      const result = await runSessionTurn(session_id, message, { trusted: auth?.role === "admin" || auth?.role === "legacy" || auth?.role === "operator" });
       return c.json({
         reply: result.assistantText,
         session_id,
@@ -222,7 +223,8 @@ export function createApp() {
     if (raw === null || typeof raw !== "object") {
       return c.json({ error: "invalid_body" }, 400);
     }
-    const result = await handleTool(name, raw);
+    const auth = c.get("auth");
+    const result = await handleTool(name, raw, { trusted: auth?.role === "admin" || auth?.role === "legacy" || auth?.role === "operator" });
     return c.json(result);
   });
 
