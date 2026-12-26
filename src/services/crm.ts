@@ -1,5 +1,6 @@
 import {
   findContactByPhone,
+  findContactByEmail,
   upsertContact,
   setLeadScore,
   mergeFields,
@@ -9,10 +10,15 @@ import { recordCrmEvent } from "../db/crm.js";
 import { audit } from "../db/audit.js";
 
 export function findContact(params: {
-  phone: string;
+  phone?: string;
   email?: string;
 }): { ok: true; contact: Contact | null } {
-  return { ok: true, contact: findContactByPhone(params.phone) };
+  const contact = params.phone
+    ? findContactByPhone(params.phone)
+    : params.email
+      ? findContactByEmail(params.email)
+      : null;
+  return { ok: true, contact };
 }
 
 export function upsertContactService(params: {
