@@ -56,6 +56,15 @@ export function findContactByPhone(phone: string): Contact | null {
   return row ? mapRow(row) : null;
 }
 
+export function findContactByEmail(email: string): Contact | null {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+  const row = getDb()
+    .prepare("SELECT * FROM contacts WHERE tenant_id = ? AND LOWER(email) = ?")
+    .get(getTenantId(), normalized) as ContactRow | undefined;
+  return row ? mapRow(row) : null;
+}
+
 export function findContactById(id: string): Contact | null {
   const row = getDb()
     .prepare("SELECT * FROM contacts WHERE id = ? AND tenant_id = ?")
