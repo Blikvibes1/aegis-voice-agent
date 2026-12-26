@@ -33,18 +33,19 @@ export type TurnResult = {
   transfer?: { staff_id: string; staff_name?: string; summary: string };
 };
 
-let cachedSystem: string | null = null;
-let cachedSystemAt = 0;
+const cachedSystems = new Map<string, { prompt: string; cachedAt: number }>();
 const SYSTEM_TTL_MS = 60_000;
 
 export async function getSystemPrompt(force = false): Promise<string> {
+  const tenantId = getTenantId();
   const now = Date.now();
-  if (!force && cachedSystem && now - cachedSystemAt < SYSTEM_TTL_MS) {
-    return cachedSystem;
+  const cached = cachedSystems.get(tenantId);
+  if (!force && cached && now - cached.cachedAt < SYSTEM_TTL_MS) {
+    return cached.prompt;
   }
-  cachedSystem = await composePrompts();
-  cachedSystemAt = now;
-  return cachedSystem;
+  const prompt = await composePrompts({ writeDist: false });
+  cachedSystems.set(tenantId, { prompt, cachedAt: now });
+  return prompt;
 }
 
 export async function buildAgentConfig() {
