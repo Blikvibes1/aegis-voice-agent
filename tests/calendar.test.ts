@@ -38,6 +38,38 @@ const avail = await calendar.checkAvailability({
   tz: "America/Chicago",
 });
 assert.equal(avail.ok, true);
+
+const mainAvail = await calendar.checkAvailability({
+  service_id: "new_patient",
+  location_id: "main",
+  window_start: windowStart,
+  window_end: windowEnd,
+  tz: "UTC",
+});
+const westAvail = await calendar.checkAvailability({
+  service_id: "new_patient",
+  location_id: "west",
+  window_start: windowStart,
+  window_end: windowEnd,
+  tz: "UTC",
+});
+assert.equal(mainAvail.ok, true);
+assert.equal(westAvail.ok, true);
+if (mainAvail.ok && westAvail.ok) {
+  assert.equal(zonedParts(new Date(mainAvail.slots[0]!), "America/Chicago").hour, 8);
+  assert.equal(zonedParts(new Date(westAvail.slots[0]!), "America/Chicago").hour, 9);
+}
+const invalidProvider = await calendar.checkAvailability({
+  service_id: "new_patient",
+  location_id: "main",
+  provider_id: "jordan",
+  window_start: windowStart,
+  window_end: windowEnd,
+  tz: "America/Chicago",
+});
+assert.equal(invalidProvider.ok, false);
+if (!invalidProvider.ok) assert.equal(invalidProvider.error, "provider_unavailable");
+
 if (avail.ok) {
   assert.ok(avail.slots.length > 0, "expected timezone-aware slots");
   assert.equal(avail.timezone, "America/Chicago");
