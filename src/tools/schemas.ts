@@ -68,14 +68,14 @@ export const upsertContact = z
     name: z.string().min(1),
     email: z.string().email().optional(),
     tags: z.array(z.string()).optional(),
-    fields: z.record(z.string()).optional(),
+    fields: z.record(z.string(), z.string()).optional(),
   })
   .strict();
 
 export const scoreLead = z
   .object({
     contact_id: z.string().min(1),
-    answers: z.record(z.string()),
+    answers: z.record(z.string(), z.string()),
     intent: z.string().min(1),
   })
   .strict();
