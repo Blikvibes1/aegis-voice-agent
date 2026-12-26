@@ -136,8 +136,9 @@ export async function bookAppointment(params: {
   if (start.getTime() <= Date.now()) return { ok: false, error: "start_in_past" };
 
   const endIso = addMinutes(params.start_iso, svc.duration_min);
-  const business = loadBusiness() as ReturnType<typeof loadBusiness> & {
-    staff?: Array<{ id: string; services?: string[]; locations?: string[] }>;
+  const business = loadBusiness() as Omit<BusinessConfig, "staff"> & {
+    staff?: StaffMember[];
+    locations?: LocationDef[];
   };
   const configuredLocations = (business.locations || []) as Array<{ id: string }>;
   if (configuredLocations.length > 1 && !params.location_id) {
