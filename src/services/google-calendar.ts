@@ -191,19 +191,22 @@ export async function fetchBusyBlocks(
       items: [{ id }],
     }),
   });
-  if (!res) return [];
+  if (!res) throw new Error("google_calendar_auth_unavailable");
   if (!res.ok) {
-    logger.error("gcal freeBusy failed", { status: res.status, body: await res.text() });
-    return [];
+    const body = await res.text();
+    logger.error("gcal freeBusy failed", { status: res.status, body });
+    throw new Error("google_calendar_freebusy_failed");
   }
   const data = (await res.json()) as {
     calendars?: Record<string, { busy?: BusyBlock[]; errors?: unknown[] }>;
   };
   const cal = data.calendars?.[id];
-  if (cal?.errors?.length) {
+  if (!cal) throw new Error("google_calendar_missing_calendar_result");
+  if (cal.errors?.length) {
     logger.error("gcal freeBusy calendar errors", { errors: cal.errors });
+    throw new Error("google_calendar_freebusy_failed");
   }
-  return cal?.busy ?? [];
+  return cal.busy ?? [];
 }
 
 export function overlapsBusy(
