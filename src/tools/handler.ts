@@ -188,8 +188,10 @@ export async function handleTool(
         if (!context.trusted && !hasCallerIdentity(context)) {
           return { ok: false, error: "caller_identity_unverified" };
         }
-        if (loadBusiness().compliance?.phi && a.consent_recorded !== true) {
-          return { ok: false, error: "consent_required" };
+        if (loadBusiness().compliance?.phi) {
+          // Consent is necessary but not sufficient: this build has no field-level
+          // encryption, so do not persist PHI in plaintext.
+          return { ok: false, error: "phi_storage_not_supported" };
         }
         const record = saveIntake(a);
         audit("intake.captured", { intake_id: record.id });
