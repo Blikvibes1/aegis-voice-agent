@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
@@ -37,7 +38,7 @@ import { runRetentionPurge } from "./services/compliance.js";
 const MAX_BODY = 64 * 1024;
 
 const chatBodySchema = z.object({
-  session_id: z.string().min(1).max(128).default("local"),
+  session_id: z.string().min(1).max(128).optional(),
   message: z.string().min(1).max(4000),
 });
 
@@ -176,7 +177,8 @@ export function createApp() {
         400
       );
     }
-    const { session_id, message } = parsed.data;
+    const { message } = parsed.data;
+    const session_id = parsed.data.session_id || randomUUID();
     try {
       const result = await runSessionTurn(session_id, message);
       return c.json({
