@@ -6,12 +6,13 @@ import {
   markConfirmed,
   cancel,
 } from "../db/appointments.js";
-import { listActiveWaitlist, markWaitlistBooked } from "../db/waitlist.js";
+import { findOfferedWaitlistByPhone, markWaitlistBooked } from "../db/waitlist.js";
 import { upsertContact } from "../db/contacts.js";
 import { audit } from "../db/audit.js";
 import { emitEvent } from "./events.js";
 import { loadBusiness } from "./business.js";
 import { logger } from "../lib/logger.js";
+import { offerOpenSlot } from "./waitlist.js";
 
 function normalizeBody(body: string): string {
   return body.trim().toUpperCase().replace(/[^\w\s]/g, "");
@@ -49,16 +50,11 @@ export async function handleInboundSms(params: {
     const appt = findLatestBookedByPhone(params.from);
     if (!appt) {
       // Waitlist offer claim
-      const wl = listActiveWaitlist({ limit: 5 }).filter(
-        (w) =>
-          w.contact_phone.replace(/\D/g, "").slice(-10) ===
-          params.from.replace(/\D/g, "").slice(-10)
-      )[0];
-      if (wl && wl.status === "offered") {
-        markWaitlistBooked(wl.id);
+      const wl = findOfferedWaitlistByPhone(params.from);
+      if (wl && markWaitlistBooked(wl.id)) {
         audit("waitlist.claimed_sms", { waitlist_id: wl.id });
         return {
-          reply: `${name}: Thanks — we received your YES. Our team will finalize your slot shortly.`,
+          reply: name + ": Thanks — we received your YES. Our team will finalize your slot shortly.",
           action: "waitlist_claim",
         };
       }
@@ -85,6 +81,11 @@ export async function handleInboundSms(params: {
       };
     }
     cancel(appt.id, "sms_no");
+    await offerOpenSlot({
+      service_id: appt.service_id,
+      start_iso: appt.start_iso,
+      location_id: appt.location_id ?? undefined,
+    });
     audit("appointment.canceled_sms", { appointment_id: appt.id });
     await emitEvent("appointment.canceled", {
       appointment_id: appt.id,
