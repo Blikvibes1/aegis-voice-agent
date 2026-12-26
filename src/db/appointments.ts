@@ -68,26 +68,34 @@ export function findAppointmentById(id: string): Appointment | null {
 
 export function listBookedInRange(
   windowStart: string,
-  windowEnd: string
+  windowEnd: string,
+  resource?: { location_id?: string; provider_id?: string }
 ): Appointment[] {
-  const rows = getDb()
-    .prepare(
-      `SELECT * FROM appointments
+  let sql = `SELECT * FROM appointments
        WHERE tenant_id = ?
          AND status IN ('booked', 'confirmed')
          AND start_iso < ?
-         AND end_iso > ?`
-    )
-    .all(getTenantId(), windowEnd, windowStart) as ApptRow[];
+         AND end_iso > ?`;
+  const args: unknown[] = [getTenantId(), windowEnd, windowStart];
+  if (resource?.location_id) {
+    sql += " AND (location_id = ? OR location_id IS NULL)";
+    args.push(resource.location_id);
+  }
+  if (resource?.provider_id) {
+    sql += " AND (provider_id = ? OR provider_id IS NULL)";
+    args.push(resource.provider_id);
+  }
+  const rows = getDb().prepare(sql).all(...(args as never[])) as ApptRow[];
   return rows.map(mapRow);
 }
 
 export function hasConflict(
   startIso: string,
   endIso: string,
-  excludeId?: string
+  excludeId?: string,
+  resource?: { location_id?: string; provider_id?: string }
 ): boolean {
-  const booked = listBookedInRange(startIso, endIso);
+  const booked = listBookedInRange(startIso, endIso, resource);
   return booked.some(
     (a) =>
       a.id !== excludeId && overlaps(startIso, endIso, a.start_iso, a.end_iso)
@@ -103,8 +111,10 @@ export function createAppointment(input: {
   contact_phone: string;
   contact_email?: string;
   notes?: string;
+  location_id?: string;
+  provider_id?: string;
 }): Appointment {
-  if (hasConflict(input.start_iso, input.end_iso)) {
+  if (hasConflict(input.start_iso, input.end_iso, undefined, input)) {
     throw new ConflictError("slot_taken");
   }
 
@@ -115,8 +125,8 @@ export function createAppointment(input: {
     .prepare(
       `INSERT INTO appointments
        (id, tenant_id, service_id, start_iso, end_iso, contact_id, contact_name, contact_phone,
-        contact_email, notes, status, reminder_sent_at, external_event_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', NULL, NULL, ?, ?)`
+        contact_email, notes, location_id, provider_id, status, reminder_sent_at, external_event_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', NULL, NULL, ?, ?)`
     )
     .run(
       id,
@@ -129,6 +139,8 @@ export function createAppointment(input: {
       input.contact_phone,
       input.contact_email ?? null,
       input.notes ?? null,
+      input.location_id ?? null,
+      input.provider_id ?? null,
       ts,
       ts
     );
@@ -170,10 +182,10 @@ export function reschedule(
   newEndIso: string
 ): Appointment {
   const appt = findAppointmentById(appointmentId);
-  if (!appt || appt.status !== "booked") {
+  if (!appt || !["booked", "confirmed"].includes(appt.status)) {
     throw new NotFoundError("appointment_not_found");
   }
-  if (hasConflict(newStartIso, newEndIso, appointmentId)) {
+  if (hasConflict(newStartIso, newEndIso, appointmentId, { location_id: appt.location_id ?? undefined, provider_id: appt.provider_id ?? undefined })) {
     throw new ConflictError("slot_taken");
   }
   const ts = nowIso();
