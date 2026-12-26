@@ -17,12 +17,13 @@ import {
   listServices,
   loadBusiness,
   type ServiceDef,
+  type BusinessConfig,
 } from "./business.js";
 import { audit } from "../db/audit.js";
 import { logger } from "../lib/logger.js";
 import { generateOpenSlots, parseHoursConfig, isWithinBusinessHours } from "../lib/hours.js";
 import { overlapsBusy } from "./google-calendar.js";
-import { getLocation } from "./routing.js";
+import { getLocation, type StaffMember, type LocationDef } from "./routing.js";
 import {
   externalCalendarEnabled,
   fetchExternalBusy,
@@ -49,8 +50,9 @@ export async function checkAvailability(params: {
   const svc = getService(params.service_id);
   if (!svc) return { ok: false, error: "unknown_service" };
 
-  const business = loadBusiness() as ReturnType<typeof loadBusiness> & {
-    staff?: Array<{ id: string; services?: string[]; locations?: string[] }>;
+  const business = loadBusiness() as Omit<BusinessConfig, "staff"> & {
+    staff?: StaffMember[];
+    locations?: LocationDef[];
   };
   const configuredLocations = (business.locations || []) as Array<{ id: string }>;
   if (configuredLocations.length > 1 && !params.location_id) {
