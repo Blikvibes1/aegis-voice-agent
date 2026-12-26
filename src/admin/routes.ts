@@ -36,6 +36,12 @@ import {
 import { getComplianceReport, runRetentionPurge } from "../services/compliance.js";
 import { offerOpenSlot } from "../services/waitlist.js";
 
+function boundedLimit(value: string | undefined, fallback = 50, maximum = 200): number {
+  const parsed = Number(value ?? fallback);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(Math.max(Math.floor(parsed), 1), maximum);
+}
+
 export function adminRoutes(): Hono {
   const app = new Hono();
 
@@ -88,7 +94,7 @@ export function adminRoutes(): Hono {
     const status = c.req.query("status") || undefined;
     const from = c.req.query("from") || undefined;
     const to = c.req.query("to") || undefined;
-    const limit = Number(c.req.query("limit") || 50);
+    const limit = boundedLimit(c.req.query("limit"));
     return c.json({
       tenant_id: getTenantId(),
       appointments: listAppointments({ status, from, to, limit }),
