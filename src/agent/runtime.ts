@@ -139,18 +139,28 @@ export async function runTurn(
     }
 
     if (msg.tool_calls && msg.tool_calls.length > 0) {
+      // This agent registers function tools only. Never execute or persist an
+      // unexpected custom tool call as though it were a function invocation.
+      const functionCalls = msg.tool_calls.filter((tc) => tc.type === "function");
+      if (functionCalls.length !== msg.tool_calls.length) {
+        logger.error("model returned an unsupported custom tool call");
+        assistantText = "I'm having trouble processing that request. May I take a message?";
+        outHistory.push({ role: "assistant", content: assistantText });
+        break;
+      }
+
       outHistory.push({
         role: "assistant",
         content: msg.content,
-        tool_calls: msg.tool_calls,
+        tool_calls: functionCalls,
       });
       messages.push({
         role: "assistant",
         content: msg.content,
-        tool_calls: msg.tool_calls,
+        tool_calls: functionCalls,
       });
 
-      for (const tc of msg.tool_calls) {
+      for (const tc of functionCalls) {
         const name = tc.function.name;
         let args: unknown = {};
         try {
