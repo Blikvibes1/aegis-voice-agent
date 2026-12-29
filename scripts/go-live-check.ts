@@ -106,7 +106,7 @@ async function main() {
     );
 
     const depositRequired = Boolean(business.policy?.deposit_required);
-    const paymentsConfigured = Boolean(env.STRIPE_SECRET_KEY && env.PAYMENT_LINK_TEMPLATE);
+    const paymentsConfigured = Boolean(env.STRIPE_SECRET_KEY || env.PAYMENT_LINK_TEMPLATE);
     add(
       "required_deposit_payments",
       !depositRequired || paymentsConfigured,
