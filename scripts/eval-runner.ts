@@ -12,7 +12,6 @@ import { parse as parseYaml } from "yaml";
 import { openMemoryDb, closeDb } from "../src/db/client.js";
 import { setDefaultTenant, runWithTenantAsync } from "../src/lib/tenant.js";
 import { runTurn, type ChatMessage } from "../src/agent/runtime.js";
-import { loadBusiness } from "../src/services/business.js";
 
 type EvalCase = {
   id: string;
