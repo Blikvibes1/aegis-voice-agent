@@ -106,7 +106,8 @@ export async function vapiWebhook(c: Context) {
 
   // End-of-turn transcript → reply
   const call = (message.call as Record<string, unknown>) || {};
-  const callId = String(call.id || body.call_id || "vapi-unknown");
+  const callId = String(call.id || body.call_id || "");
+  if (!callId) return c.json({ error: "missing_call_id" }, 400);
   const transcript = String(
     message.transcript ||
       message.content ||
