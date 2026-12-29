@@ -42,6 +42,10 @@ const chatBodySchema = z.object({
   message: z.string().min(1).max(4000),
 });
 
+const resetSessionBodySchema = z.object({
+  session_id: z.string().min(1).max(128).optional(),
+}).strict();
+
 async function requireAdminRole(c: Context, next: Next) {
   const role = c.get("auth")?.role;
   if (role !== "admin" && role !== "legacy") {
@@ -261,11 +265,12 @@ export function createApp() {
   });
 
   app.post("/session/reset", async (c) => {
-    const raw = await c.req.json().catch(() => ({}));
-    const sessionId =
-      typeof (raw as { session_id?: string }).session_id === "string"
-        ? (raw as { session_id: string }).session_id
-        : "local";
+    const raw = await c.req.json().catch(() => null);
+    const parsed = resetSessionBodySchema.safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: "invalid_body" }, 400);
+    }
+    const sessionId = parsed.data.session_id || randomUUID();
     resetSession(sessionId);
     return c.json({ ok: true, session_id: sessionId });
   });
