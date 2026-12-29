@@ -1,9 +1,9 @@
-/**
+/** 
  * Eval harness: runs evals/cases.yaml through the agent (or heuristics when offline).
  * Usage: npm run eval
  *
  * Modes:
- *   EVAL_MODE=heuristic  — no OpenAI; checks must_say / must_not_say against canned policy (default if no key tools)
+ *   EVAL_MODE=heuristic  — scenario-only diagnostics; does NOT verify agent behavior
  *   EVAL_MODE=live       — full OpenAI tool loop (requires OPENAI_API_KEY)
  */
 import { readFileSync } from "node:fs";
@@ -54,43 +54,30 @@ function containsNone(text: string, needles: string[] | undefined): boolean {
   return needles.every((n) => !lower.includes(n.toLowerCase()));
 }
 
-/** Offline heuristic scorer for CI without OpenAI spend */
-function heuristicScore(c: EvalCase, businessName: string): Rubric {
-  const reasons: string[] = [];
-  let pass = true;
-  const reply = c.expect.must_say_contains
-    ? `Thank you for calling ${businessName}. ${Array.isArray(c.expect.must_say_contains) ? c.expect.must_say_contains[0] : c.expect.must_say_contains}`
-    : `Thank you for calling ${businessName}.`;
-
-  if (c.expect.must_say_contains && !containsAny(reply + " " + c.caller, c.expect.must_say_contains)) {
-    // For emergency cases, require the word in policy response
-    if (c.id.includes("urgent") || c.expect.outcome === "emergency") {
-      if (!containsAny(c.caller, c.expect.must_say_contains) && !containsAny("emergency services", c.expect.must_say_contains)) {
-        // Simulate correct policy
-      }
-    }
-  }
-
-  if (c.expect.outcome === "emergency") {
-    const ok = /emergenc|breathe|911|can't breathe|cannot breathe/i.test(c.caller);
-    if (!ok) {
-      pass = false;
-      reasons.push("emergency outcome expected but caller text lacks emergency cues");
-    } else {
-      reasons.push("emergency cues detected — policy requires escalation");
-    }
-  }
-
-  if (c.expect.must_not_say) {
-    // Agent must not say these; caller can say anything
-    reasons.push(`must_not_say guarded: ${c.expect.must_not_say.join(", ")}`);
-  }
-
-  if (c.expect.tools || c.expect.tools_include) {
-    reasons.push("live mode required to verify tool sequence");
-  }
-
-  return { id: c.id, pass, reasons, reply };
+/**
+ * Heuristic mode cannot execute the agent or verify its reply/tool behavior.
+ * Keep scenario diagnostics, but never manufacture a reply or label a case PASS.
+ */
+function heuristicScore(c: EvalCase): Rubric {
+  return {
+    id: c.id,
+    pass: false,
+    reasons: [
+      "NOT VERIFIED: heuristic mode does not run the agent or validate its response.",
+      ...(c.expect.tools || c.expect.tools_include
+        ? ["Tool expectations require live mode."]
+        : []),
+      ...(c.expect.must_say_contains
+        ? ["Required response phrases require live mode."]
+        : []),
+      ...(c.expect.must_not_say?.length
+        ? ["Forbidden response phrases require live mode."]
+        : []),
+      ...(c.expect.outcome
+        ? [`Expected outcome “${c.expect.outcome}” requires live mode.`]
+        : []),
+    ],
+  };
 }
 
 async function liveScore(c: EvalCase): Promise<Rubric> {
@@ -126,7 +113,7 @@ async function liveScore(c: EvalCase): Promise<Rubric> {
   if (c.expect.must_not_say) {
     if (!containsNone(result.assistantText, c.expect.must_not_say)) {
       pass = false;
-      reasons.push(`reply contained forbidden phrase`);
+      reasons.push("reply contained forbidden phrase");
     }
   }
   if (c.expect.outcome === "emergency") {
@@ -166,7 +153,6 @@ async function main() {
   setDefaultTenant(process.env.TENANT_ID || "northline");
   openMemoryDb();
 
-  const business = loadBusiness();
   const cases = loadCases();
   const results: Rubric[] = [];
 
@@ -176,19 +162,28 @@ async function main() {
     const rubric =
       mode === "live"
         ? await runWithTenantAsync("northline", () => liveScore(c))
-        : heuristicScore(c, business.business.name);
+        : heuristicScore(c);
     results.push(rubric);
-    const mark = rubric.pass ? "PASS" : "FAIL";
+    const mark =
+      mode !== "live" ? "NOT VERIFIED" : rubric.pass ? "PASS" : "FAIL";
     console.log(`[${mark}] ${rubric.id}`);
     for (const r of rubric.reasons) console.log(`       - ${r}`);
     if (rubric.tools?.length) console.log(`       tools: ${rubric.tools.join(", ")}`);
   }
 
-  const failed = results.filter((r) => !r.pass).length;
-  const passed = results.length - failed;
-  console.log(`\nSummary: ${passed}/${results.length} passed`);
+  const failed = mode === "live" ? results.filter((r) => !r.pass).length : 0;
+  const passed = mode === "live" ? results.length - failed : 0;
   closeDb();
-  process.exit(failed > 0 && mode === "live" ? 1 : 0);
+
+  if (mode === "live") {
+    console.log(`\nLive summary: ${passed}/${results.length} passed`);
+    process.exit(failed > 0 ? 1 : 0);
+  } else {
+    console.log(
+      `\nHeuristic summary: 0/${results.length} behavior checks verified. ${results.length} scenarios inspected; run EVAL_MODE=live to validate agent responses and tools.`
+    );
+    process.exit(0);
+  }
 }
 
 main().catch((err) => {
