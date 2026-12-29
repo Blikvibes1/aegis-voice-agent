@@ -29,7 +29,6 @@ import {
 } from "../db/api-keys.js";
 import {
   createCampaign,
-  enqueueCall,
   listCampaigns,
   listQueuedCalls,
 } from "../db/outbound.js";
@@ -245,15 +244,10 @@ export function adminRoutes(): Hono {
     return c.json({ campaign: camp });
   });
 
-  app.post("/outbound/campaigns/:id/enqueue", async (c) => {
-    const body = await c.req.json();
-    const call = enqueueCall({
-      campaign_id: c.req.param("id"),
-      contact_phone: (body as { contact_phone: string }).contact_phone,
-      contact_name: (body as { contact_name?: string }).contact_name,
-      contact_id: (body as { contact_id?: string }).contact_id,
-    });
-    return c.json({ call });
+  app.post("/outbound/campaigns/:id/enqueue", (c) => {
+    // Queue records have no dispatcher/provider dialer in this build. Do not
+    // create a queued item that will never be delivered or imply a call started.
+    return c.json({ error: "outbound_campaign_dispatch_not_supported" }, 501);
   });
 
   app.get("/outbound/queue", (c) =>
