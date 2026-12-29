@@ -49,11 +49,17 @@ async function main() {
       : "skipped (not production)"
   );
 
+  let baseUrlOk = true;
+  try {
+    const baseUrl = new URL(env.PUBLIC_BASE_URL);
+    baseUrlOk = env.NODE_ENV !== "production" || baseUrl.protocol === "https:";
+  } catch {
+    baseUrlOk = false;
+  }
   add(
     "public_base_url_https",
-    env.NODE_ENV !== "production" ||
-      env.PUBLIC_BASE_URL.startsWith("https://"),
-    env.PUBLIC_BASE_URL
+    baseUrlOk,
+    env.NODE_ENV === "production" ? env.PUBLIC_BASE_URL : "not required outside production"
   );
 
   setDefaultTenant(env.TENANT_ID);
@@ -67,17 +73,48 @@ async function main() {
   const tenants = listTenantIds();
   add("tenants", tenants.length > 0, tenants.join(", ") || "none");
 
+  let business: ReturnType<typeof loadBusiness> | undefined;
   try {
-    const b = loadBusiness();
+    business = loadBusiness();
     add(
       "business_config",
-      Boolean(b.business?.name && b.services?.length),
-      `${b.business.name} · tz=${b.business.timezone} · services=${b.services.length}`
+      Boolean(business.business?.name && business.services?.length),
+      `${business.business.name} · tz=${business.business.timezone} · services=${business.services.length}`
     );
     add(
       "business_hours",
-      Boolean(b.business.hours && Object.keys(b.business.hours).length),
-      JSON.stringify(b.business.hours)
+      Boolean(business.business.hours && Object.keys(business.business.hours).length),
+      JSON.stringify(business.business.hours)
+    );
+
+    const phiEnabled = Boolean(business.compliance?.phi);
+    add(
+      "phi_storage_supported",
+      !phiEnabled,
+      phiEnabled
+        ? "BLOCKED: field-level encryption is not implemented; disable PHI mode or implement and verify encryption before deployment"
+        : "PHI mode disabled"
+    );
+
+    const recordingRequired = Boolean(business.compliance?.recording_notice);
+    add(
+      "recording_consent_enforced",
+      !recordingRequired,
+      recordingRequired
+        ? "BLOCKED: provider call flows do not enforce recording notice/consent"
+        : "recording notice not required"
+    );
+
+    const depositRequired = Boolean(business.policy?.deposit_required);
+    const paymentsConfigured = Boolean(env.STRIPE_SECRET_KEY && env.PAYMENT_LINK_TEMPLATE);
+    add(
+      "required_deposit_payments",
+      !depositRequired || paymentsConfigured,
+      depositRequired
+        ? paymentsConfigured
+          ? "payment credentials and link template configured; webhook/settlement verification remains a separate requirement"
+          : "BLOCKED: deposits are required but payment credentials or link template are missing"
+        : "deposit not required"
     );
   } catch (err) {
     add(
@@ -90,21 +127,21 @@ async function main() {
   add(
     "google_calendar",
     true,
-    googleCalendarEnabled() ? "enabled" : "disabled (local calendar only)"
+    googleCalendarEnabled() ? "configured" : "optional integration not configured; local calendar only"
   );
   add(
     "sms_twilio",
     true,
     env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM_NUMBER
       ? "configured"
-      : "not configured"
+      : "optional integration not configured"
   );
   add(
     "email",
     true,
     env.EMAIL_FROM && (env.RESEND_API_KEY || env.POSTMARK_SERVER_TOKEN)
       ? "configured"
-      : "not configured"
+      : "optional integration not configured"
   );
 
   const promptsDir = path.resolve(process.cwd(), "prompts");
@@ -124,16 +161,25 @@ function printAndExit() {
   console.log(
     failed
       ? `\n${failed} required check(s) failed.`
-      : "\nAll required checks passed (integration warnings are informational)."
+      : "\nAll required checks passed; optional integrations are informational."
   );
   closeDb();
-  // Only hard-fail on required checks (openai, api keys, db, business)
   const requiredFail = checks.some(
     (c) =>
       !c.ok &&
-      ["env_parse", "openai_key", "api_keys_production", "database", "business_config"].includes(
-        c.name
-      )
+      [
+        "env_parse",
+        "openai_key",
+        "api_keys_production",
+        "public_base_url_https",
+        "database",
+        "business_config",
+        "business_hours",
+        "phi_storage_supported",
+        "recording_consent_enforced",
+        "required_deposit_payments",
+        "prompts_dir",
+      ].includes(c.name)
   );
   process.exit(requiredFail ? 1 : 0);
 }
