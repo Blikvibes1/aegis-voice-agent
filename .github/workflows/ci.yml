@@ -15,6 +15,13 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci || npm install
+      - name: Preserve generated lockfile for review
+        if: hashFiles('package-lock.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-package-lock
+          path: package-lock.json
+          if-no-files-found: error
       - name: Dependency audit report
         run: |
           npm audit --json > npm-audit.json || true
