@@ -87,6 +87,23 @@ async function main() {
       JSON.stringify(business.business.hours)
     );
 
+    const voiceId = business.agent?.voice_id?.trim() ?? "";
+    const voiceConfigured = Boolean(voiceId && !/^(replace_me|default|placeholder)$/i.test(voiceId));
+    add(
+      "voice_configured",
+      voiceConfigured,
+      voiceConfigured ? "voice ID configured" : "BLOCKED: agent voice_id is missing or still a placeholder"
+    );
+
+    const transferTargets = (business.staff ?? []).filter((member) => member.transferable).length;
+    add(
+      "call_transfer_supported",
+      transferTargets === 0,
+      transferTargets
+        ? `BLOCKED: ${transferTargets} staff transfer target(s) are configured, but provider handoff is not implemented`
+        : "no call transfer targets configured"
+    );
+
     const phiEnabled = Boolean(business.compliance?.phi);
     add(
       "phi_storage_supported",
@@ -112,9 +129,17 @@ async function main() {
       !depositRequired || paymentsConfigured,
       depositRequired
         ? paymentsConfigured
-          ? "payment credentials and link template configured; webhook/settlement verification remains a separate requirement"
+          ? "payment link configuration present"
           : "BLOCKED: deposits are required but payment credentials or link template are missing"
         : "deposit not required"
+    );
+    // No verified payment webhook/reconciliation handler exists in this build.
+    add(
+      "payment_webhook_reconciliation",
+      !depositRequired,
+      depositRequired
+        ? "BLOCKED: deposit settlement cannot be authoritatively verified by a payment webhook"
+        : "deposit reconciliation not required"
     );
   } catch (err) {
     add(
@@ -175,9 +200,12 @@ function printAndExit() {
         "database",
         "business_config",
         "business_hours",
+        "voice_configured",
+        "call_transfer_supported",
         "phi_storage_supported",
         "recording_consent_enforced",
         "required_deposit_payments",
+        "payment_webhook_reconciliation",
         "prompts_dir",
       ].includes(c.name)
   );
