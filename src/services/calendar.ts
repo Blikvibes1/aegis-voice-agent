@@ -54,6 +54,11 @@ export async function checkAvailability(params: {
     staff?: StaffMember[];
     locations?: LocationDef[];
   };
+  if (business.policy.deposit_required) {
+    // A payment link is not proof of settlement. Until a verified payment
+    // webhook/reconciliation flow exists, do not confirm a deposit-required booking.
+    return { ok: false, error: "deposit_verification_not_supported" };
+  }
   const configuredLocations = (business.locations || []) as Array<{ id: string }>;
   if (configuredLocations.length > 1 && !params.location_id) {
     return { ok: false, error: "location_required" };
