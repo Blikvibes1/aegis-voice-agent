@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { openMemoryDb, closeDb } from "../src/db/client.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import * as calendar from "../src/services/calendar.js";
+import { loadBusiness } from "../src/services/business.js";
 import { getMetrics } from "../src/services/metrics.js";
 import { zonedLocalToUtc } from "../src/lib/hours.js";
 
@@ -10,6 +11,9 @@ process.env.NODE_ENV = "test";
 process.env.TENANT_ID = "northline";
 setDefaultTenant("northline");
 openMemoryDb();
+
+// Metrics test covers booking aggregation, not payment processing.
+loadBusiness().policy.deposit_required = false;
 
 const base = new Date();
 base.setUTCDate(base.getUTCDate() + 14);
