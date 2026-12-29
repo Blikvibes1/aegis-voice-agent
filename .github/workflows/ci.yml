@@ -32,6 +32,28 @@ jobs:
           NODE_ENV: test
           TENANT_ID: northline
         run: npm test
+      - name: Verify unsafe sample configuration is blocked by go-live checks
+        env:
+          OPENAI_API_KEY: sk-proj-ci-validation-placeholder-abcdefghijklmnopqrstuvwxyz
+          NODE_ENV: test
+          TENANT_ID: northline
+        run: |
+          set +e
+          npm run go-live-check > go-live-check.log 2>&1
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            cat go-live-check.log
+            echo "Expected the unsafe sample configuration to be blocked."
+            exit 1
+          fi
+          for check in phi_storage_supported recording_consent_enforced required_deposit_payments payment_webhook_reconciliation voice_configured call_transfer_supported; do
+            if ! grep -q "$check" go-live-check.log; then
+              cat go-live-check.log
+              echo "Missing expected go-live blocker: $check"
+              exit 1
+            fi
+          done
       - name: Compose prompts
         env:
           OPENAI_API_KEY: test-key-ci
