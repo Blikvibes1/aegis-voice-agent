@@ -5,6 +5,7 @@ import { setDefaultTenant } from "../src/lib/tenant.js";
 import { resetEnvCache } from "../src/config/env.js";
 import { verifyTwilioSignature } from "../src/webhooks/twilio-voice.js";
 import { handleTool } from "../src/tools/handler.js";
+import { adminRoutes } from "../src/admin/routes.js";
 import {
   addToWaitlist,
   findOfferedWaitlistByPhone,
@@ -27,6 +28,18 @@ const signature = createHmac("sha1", "twilio-test-token")
   .digest("base64");
 assert.equal(verifyTwilioSignature(url, params, signature), true);
 assert.equal(verifyTwilioSignature(url, params, "invalid"), false);
+
+const admin = adminRoutes();
+const enqueueResponse = await admin.request("/outbound/campaigns/camp_test/enqueue", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ contact_phone: "+15551234567" }),
+});
+assert.equal(enqueueResponse.status, 501);
+assert.equal(
+  (await enqueueResponse.json() as { error: string }).error,
+  "outbound_campaign_dispatch_not_supported"
+);
 
 const invalidPhone = await handleTool("lookup_appointment", { phone: "not-a-phone" });
 assert.equal((invalidPhone as { error: string }).error, "invalid_arguments");
