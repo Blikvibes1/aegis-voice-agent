@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { openMemoryDb, closeDb } from "../src/db/client.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import * as calendar from "../src/services/calendar.js";
+import { loadBusiness } from "../src/services/business.js";
 import { zonedLocalToUtc, zonedParts } from "../src/lib/hours.js";
 
 process.env.OPENAI_API_KEY = "test-key";
@@ -76,6 +77,27 @@ if (avail.ok) {
   assert.equal(avail.timezone, "America/Chicago");
 
   const slot = avail.slots[0]!;
+  const business = loadBusiness();
+  assert.equal(business.policy.deposit_required, true);
+  const depositBlocked = await calendar.bookAppointment({
+    service_id: "new_patient",
+    start_iso: slot,
+    location_id: "main",
+    provider_id: "alex",
+    contact: {
+      name: "Deposit Guard Test",
+      phone: "+15550000001",
+      returning: false,
+    },
+  });
+  assert.equal(depositBlocked.ok, false);
+  if (!depositBlocked.ok) {
+    assert.equal(depositBlocked.error, "deposit_verification_not_supported");
+  }
+  // This suite tests calendar mechanics independently after confirming that
+  // production config fails closed when deposit settlement cannot be verified.
+  business.policy.deposit_required = false;
+
   const booked = await calendar.bookAppointment({
     service_id: "new_patient",
     start_iso: slot,
