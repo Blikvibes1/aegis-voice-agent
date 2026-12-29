@@ -104,7 +104,8 @@ export async function twilioGather(c: Context) {
   if (!verifyTwilioRequest(c, params)) {
     return c.text("Invalid Twilio signature", 401);
   }
-  const callSid = params.CallSid || params.call_sid || "twilio-unknown";
+  const callSid = params.CallSid || params.call_sid || "";
+  if (!callSid) return c.text("Missing Twilio CallSid", 400);
   const speech = (params.SpeechResult || params.speech_result || "").trim();
   const base = getEnv().PUBLIC_BASE_URL.replace(/\/$/, "");
   const gatherUrl = `${base}/webhook/twilio/gather`;
