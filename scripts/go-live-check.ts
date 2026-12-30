@@ -161,6 +161,17 @@ async function main() {
     true,
     googleCalendarEnabled() ? "configured" : "optional integration not configured; local calendar only"
   );
+  const signedWebhookProviderConfigured = Boolean(
+    env.VAPI_WEBHOOK_SECRET || env.RETELL_API_KEY || env.TWILIO_AUTH_TOKEN
+  );
+  add(
+    "telephony_webhook_security",
+    signedWebhookProviderConfigured,
+    signedWebhookProviderConfigured
+      ? "at least one provider webhook signing secret is configured"
+      : "BLOCKED: configure a Vapi, Retell, or Twilio webhook signing secret before accepting provider webhooks"
+  );
+
   add(
     "sms_twilio",
     true,
@@ -205,6 +216,7 @@ function printAndExit() {
         "api_keys_production",
         "public_base_url_https",
         "database",
+        "telephony_webhook_security",
         "tenants",
         "multi_tenant_provider_routing",
         "business_config",
