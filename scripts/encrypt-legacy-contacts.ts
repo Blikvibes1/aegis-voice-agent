@@ -31,9 +31,9 @@ let changed = 0;
 try {
   while (true) {
     const rows = db.prepare(
-      "SELECT id, phone, phone_digits, name, email, email_lookup, tags, fields FROM contacts WHERE id > ? ORDER BY id LIMIT ?"
+      "SELECT id, tenant_id, phone, phone_digits, name, email, email_lookup, tags, fields FROM contacts WHERE id > ? ORDER BY id LIMIT ?"
     ).all(cursor, batchSize) as Array<{
-      id: string; phone: string; phone_digits: string; name: string;
+      id: string; tenant_id: string; phone: string; phone_digits: string; name: string;
       email: string | null; email_lookup: string | null; tags: string; fields: string;
     }>;
     if (rows.length === 0) break;
@@ -50,8 +50,8 @@ try {
         const fieldsPlain = plaintext(row.fields, `contacts.fields:${row.id}`)!;
         const phoneDigits = phonePlain.replace(/[^0-9]/g, "");
         const emailNormalized = emailPlain?.trim().toLowerCase() ?? null;
-        const expectedPhoneLookup = encryption.blindIndex(phoneDigits);
-        const expectedEmailLookup = emailNormalized === null ? null : encryption.blindIndex(emailNormalized);
+        const expectedPhoneLookup = encryption.blindIndex(`${row.tenant_id}:${phoneDigits}`);
+        const expectedEmailLookup = emailNormalized === null ? null : encryption.blindIndex(`${row.tenant_id}:${emailNormalized}`);
         const needsWork = !row.phone.startsWith("enc:v1:") ||
           row.phone_digits !== expectedPhoneLookup ||
           !row.name.startsWith("enc:v1:") ||
@@ -63,10 +63,10 @@ try {
         if (apply) {
           update.run(
             encrypted(phonePlain, `contacts.phone:${row.id}`),
-            encryption.blindIndex(phoneDigits),
+            encryption.blindIndex(`${row.tenant_id}:${phoneDigits}`),
             encrypted(namePlain, `contacts.name:${row.id}`),
             emailPlain === null ? null : encrypted(emailPlain, `contacts.email:${row.id}`),
-            emailNormalized === null ? null : encryption.blindIndex(emailNormalized),
+            emailNormalized === null ? null : encryption.blindIndex(`${row.tenant_id}:${emailNormalized}`),
             encrypted(tagsPlain, `contacts.tags:${row.id}`),
             encrypted(fieldsPlain, `contacts.fields:${row.id}`),
             row.id
@@ -88,8 +88,8 @@ try {
     let tableChanged = 0;
     while (true) {
       const rows = table === "appointments"
-        ? db.prepare("SELECT id, contact_phone, contact_phone_lookup, contact_name, contact_email, notes, deposit_url FROM appointments WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; contact_phone: string; contact_phone_lookup: string | null; contact_name: string; contact_email: string | null; notes: string | null; deposit_url: string | null }>
-        : db.prepare("SELECT id, contact_phone, contact_phone_lookup, contact_name, contact_email, notes FROM waitlist WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; contact_phone: string; contact_phone_lookup: string | null; contact_name: string; contact_email: string | null; notes: string | null }>;
+        ? db.prepare("SELECT id, tenant_id, contact_phone, contact_phone_lookup, contact_name, contact_email, notes, deposit_url FROM appointments WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; tenant_id: string; contact_phone: string; contact_phone_lookup: string | null; contact_name: string; contact_email: string | null; notes: string | null; deposit_url: string | null }>
+        : db.prepare("SELECT id, tenant_id, contact_phone, contact_phone_lookup, contact_name, contact_email, notes FROM waitlist WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; contact_phone: string; contact_phone_lookup: string | null; contact_name: string; contact_email: string | null; notes: string | null }>;
       if (rows.length === 0) break;
       if (apply) db.exec("BEGIN IMMEDIATE;");
       try {
@@ -103,7 +103,7 @@ try {
           const emailPlain = plaintext(row.contact_email, emailAad);
           const notesPlain = plaintext(row.notes, notesAad);
           const phoneDigits = phonePlain.replace(/[^0-9]/g, "");
-          const expectedLookup = encryption.blindIndex(phoneDigits);
+          const expectedLookup = encryption.blindIndex(`${row.tenant_id}:${phoneDigits}`);
           let depositUrlPlain: string | null = null;
           let needsWork = !row.contact_phone.startsWith("enc:v1:") || row.contact_phone_lookup !== expectedLookup ||
             !row.contact_name.startsWith("enc:v1:") || (row.contact_email !== null && !row.contact_email.startsWith("enc:v1:")) ||
