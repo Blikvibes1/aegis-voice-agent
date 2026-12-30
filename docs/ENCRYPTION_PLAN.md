@@ -30,7 +30,7 @@ FAQ content and static business configuration are not automatically personal dat
 - Versioned envelope: enc:v1:<key-id>:<nonce>:<tag>:<ciphertext>.
 - Associated data binds ciphertext to its row and column, for example contacts.phone:<contact-id>, preventing ciphertext swapping between records or fields.
 - A keyring supports old keys for decryption and one active key for new writes. Rotation means re-encrypting values with the new active key before retiring old keys.
-- A separate 32-byte lookup key creates HMAC-SHA-256 blind indexes for exact normalized phone/email lookup. Never store raw normalized phone digits as the lookup index.
+- A separate 32-byte lookup key creates tenant-scoped HMAC-SHA-256 blind indexes for exact normalized phone/email lookup; the tenant ID is included in the HMAC input to prevent cross-tenant correlation. Never store raw normalized phone digits as the lookup index.
 - Keys must come from a secret manager or protected deployment environment, not from source control or the SQLite database. Backups and key recovery must be tested.
 
 ## Implemented slice (current branch)
@@ -65,7 +65,7 @@ FAQ content and static business configuration are not automatically personal dat
 
 ## Sensitive-record migration command
 
-Run `npm run migrate:encrypt-sensitive-records` (or the legacy alias `npm run migrate:encrypt-contacts`) for a read-only dry run across contacts, appointments, waitlist, intake records, tickets, CRM events, audit log, sessions, call transcripts, outbound calls, outbound campaigns and outbound webhooks. It processes records in bounded batches. Apply mode requires both `--apply` and the explicit `--backup-confirmed` acknowledgement. Run the dry run first, stop application writes during the maintenance window, preserve and verify a database backup, then apply using the same keyring that will be used by the application. The script is idempotent for already-encrypted fields and authenticates existing envelopes before skipping them. The `--backup-confirmed` flag is an operator attestation; the script does not create or verify the backup.
+Run `npm run migrate:encrypt-sensitive-records` (or the legacy alias `npm run migrate:encrypt-contacts`) for a read-only dry run across contacts, appointments, waitlist, intake records, tickets, CRM events, audit log, sessions, call transcripts, outbound calls, outbound campaigns and outbound webhooks. It processes records in bounded batches. Apply mode requires both `--apply` and the explicit `--backup-confirmed` acknowledgement. Run the dry run first, stop application writes during the maintenance window, preserve and verify a database backup, then apply using the same keyring that will be used by the application. The script is idempotent for already-encrypted fields and authenticates existing envelopes before skipping them. An integration test verifies that dry-run leaves data rows unchanged and apply encrypts the seeded legacy records across every covered table. The `--backup-confirmed` flag is an operator attestation; the script does not create or verify the backup.
 
 ## Release rules
 
