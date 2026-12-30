@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS appointments (
 );
 
 CREATE INDEX IF NOT EXISTS idx_appointments_tenant_start ON appointments(tenant_id, start_iso);
-CREATE INDEX IF NOT EXISTS idx_appointments_phone ON appointments(contact_phone);
+CREATE INDEX IF NOT EXISTS idx_appointments_phone_lookup ON appointments(tenant_id, contact_phone_lookup);
 CREATE INDEX IF NOT EXISTS idx_appointments_status ON appointments(status);
 CREATE INDEX IF NOT EXISTS idx_appointments_reminder ON appointments(tenant_id, status, reminder_sent_at, start_iso);
 CREATE INDEX IF NOT EXISTS idx_appointments_location ON appointments(tenant_id, location_id, start_iso);
