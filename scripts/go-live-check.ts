@@ -212,6 +212,7 @@ function printAndExit() {
         "voice_configured",
         "call_transfer_supported",
         "phi_storage_supported",
+        "intake_storage_supported",
         "recording_consent_enforced",
         "required_deposit_payments",
         "payment_webhook_reconciliation",
