@@ -12,6 +12,7 @@ import {
   markWaitlistOffered,
   markWaitlistBooked,
   resetWaitlistOffer,
+  cancelWaitlist,
 } from "../src/db/waitlist.js";
 
 process.env.OPENAI_API_KEY = "test-key";
@@ -81,6 +82,15 @@ const retry = addToWaitlist({
 assert.equal(markWaitlistOffered(retry.id), true);
 resetWaitlistOffer(retry.id);
 assert.equal(markWaitlistOffered(retry.id), true, "failed delivery can return to the active queue");
+assert.equal(cancelWaitlist(retry.id)?.status, "canceled", "an offered entry can be canceled");
+assert.equal(cancelWaitlist(retry.id), null, "a canceled entry cannot be canceled twice");
+
+const active = addToWaitlist({
+  contact_name: "Active Waitlist",
+  contact_phone: "+15559876543",
+  service_id: "new_patient",
+});
+assert.equal(cancelWaitlist(active.id)?.status, "canceled", "an active entry can be canceled");
 
 closeDb();
 console.log("security.test.ts passed");
