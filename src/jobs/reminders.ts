@@ -7,29 +7,8 @@ import {
 import { sendConfirmation } from "../services/messaging.js";
 import { loadBusiness } from "../services/business.js";
 import { audit } from "../db/audit.js";
-import { getDb, nowIso, newId } from "../db/client.js";
-import { getTenantId } from "../lib/tenant.js";
+import { recordJobRun } from "../db/job-runs.js";
 import { logger } from "../lib/logger.js";
-
-function recordJob(
-  jobName: string,
-  status: string,
-  detail: Record<string, unknown>
-): void {
-  getDb()
-    .prepare(
-      `INSERT INTO job_runs (id, tenant_id, job_name, status, detail, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      newId("job"),
-      getTenantId(),
-      jobName,
-      status,
-      JSON.stringify(detail),
-      nowIso()
-    );
-}
 
 /**
  * Send reminders for appointments starting within the next N hours
@@ -78,7 +57,7 @@ export async function runReminders(hoursAhead = 24): Promise<{
   }
 
   const summary = { sent, failed, skipped, window_to: toIso };
-  recordJob("reminders", "ok", summary);
+  recordJobRun("reminders", "ok", summary);
   logger.info("reminders job complete", summary);
   return { ok: true, ...summary };
 }
@@ -97,7 +76,7 @@ export async function runNoShowSweep(): Promise<{
     audit("job.no_show", { appointment_id: appt.id });
     marked += 1;
   }
-  recordJob("no_show_sweep", "ok", { marked });
+  recordJobRun("no_show_sweep", "ok", { marked });
   logger.info("no-show sweep complete", { marked });
   return { ok: true, marked };
 }
