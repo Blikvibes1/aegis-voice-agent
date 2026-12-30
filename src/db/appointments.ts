@@ -36,8 +36,9 @@ function aad(column: string, id: string): string { return `appointments.${column
 function mapRow(r: ApptRow): Appointment {
   const encryption = optionalFieldEncryptionFromEnv();
   const read = (column: string, value: string | null) => value === null ? null : encryption ? encryption.decrypt(value, aad(column, r.id)) : value;
+  const { contact_phone_lookup: _lookup, ...publicRow } = r;
   return {
-    ...r,
+    ...publicRow,
     contact_name: read("contact_name", r.contact_name)!,
     contact_phone: read("contact_phone", r.contact_phone)!,
     contact_email: read("contact_email", r.contact_email),
