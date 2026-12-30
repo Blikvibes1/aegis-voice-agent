@@ -111,13 +111,16 @@ async function main() {
         : "no call transfer targets configured"
     );
 
-    const phiEnabled = Boolean(business.compliance?.phi);
+    const healthcareVertical = /health|clinic|medical|dental|therapy|physio|hospital|doctor/i.test(
+      business.business.vertical || ""
+    );
+    const phiEnabled = Boolean(business.compliance?.phi) || healthcareVertical;
     add(
       "phi_storage_supported",
       !phiEnabled,
       phiEnabled
-        ? "BLOCKED: field-level encryption is not implemented; disable PHI mode or implement and verify encryption before deployment"
-        : "PHI mode disabled"
+        ? "BLOCKED: this tenant is configured for PHI or a healthcare vertical; session, contact, and appointment data are not field-level encrypted"
+        : "PHI mode disabled for a non-healthcare vertical"
     );
 
     add(
