@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
+import { getEnv } from "../config/env.js";
 
 const ENVELOPE_PREFIX = "enc:v1:";
 const KEY_BYTES = 32;
@@ -19,7 +20,7 @@ export type FieldEncryption = {
 };
 
 function validateConfig(config: FieldEncryptionConfig): void {
-  if (!/^[A-Za-z0-9_-]{1,32}$/.test(config.activeKeyId)) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(config.activeKeyId)) {
     throw new Error("invalid_active_encryption_key_id");
   }
   if (!config.keys[config.activeKeyId]) throw new Error("active_encryption_key_missing");
@@ -128,14 +129,30 @@ export function parseFieldEncryptionConfig(
   }
   const entries = Object.entries(parsed as Record<string, unknown>);
   if (entries.length === 0 || entries.length > 10) throw new Error("invalid_encryption_keyring_size");
-  const keys: Record<string, Buffer> = {};
+  const keys = Object.create(null) as Record<string, Buffer>;
   for (const [keyId, value] of entries) {
     if (typeof value !== "string") throw new Error("invalid_encryption_keyring");
     keys[keyId] = decodeBase64Key(value);
   }
-  return {
+  const config = {
     activeKeyId,
     keys,
     lookupKey: decodeBase64Key(lookupKeyBase64),
   };
+  validateConfig(config);
+  return config;
+}
+
+export function fieldEncryptionFromEnv(): FieldEncryption {
+  const env = getEnv();
+  if (!env.DATA_ENCRYPTION_KEYS || !env.DATA_ENCRYPTION_ACTIVE_KEY_ID || !env.DATA_LOOKUP_KEY) {
+    throw new Error("field_encryption_not_configured");
+  }
+  return createFieldEncryption(
+    parseFieldEncryptionConfig(
+      env.DATA_ENCRYPTION_KEYS,
+      env.DATA_ENCRYPTION_ACTIVE_KEY_ID,
+      env.DATA_LOOKUP_KEY
+    )
+  );
 }
