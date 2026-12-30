@@ -41,7 +41,7 @@ import {
 } from "./extra-schemas.js";
 import { logger } from "../lib/logger.js";
 
-export type ToolContext = { callerPhone?: string; trusted?: boolean };
+export type ToolContext = { callerPhone?: string; callerVerified?: boolean; trusted?: boolean };
 
 function hasCallerIdentity(context: ToolContext): boolean {
   return Boolean(context.callerPhone && context.callerPhone.replace(/\D/g, "").length >= 7);
@@ -57,14 +57,16 @@ function phoneMatches(a: string, b: string): boolean {
 
 function canAccessAppointment(id: string, context: ToolContext): boolean {
   if (context.trusted) return true;
-  if (!context.callerPhone) return false;
+  // A provider-signed webhook authenticates the provider, not the caller.
+  // Caller ID alone is spoofable and is not sufficient for record access.
+  if (!context.callerVerified || !context.callerPhone) return false;
   const appointment = findAppointmentById(id);
   return Boolean(appointment && phoneMatches(appointment.contact_phone, context.callerPhone));
 }
 
 function canAccessContact(id: string, context: ToolContext): boolean {
   if (context.trusted) return true;
-  if (!context.callerPhone) return false;
+  if (!context.callerVerified || !context.callerPhone) return false;
   const contact = findContactById(id);
   return Boolean(contact && phoneMatches(contact.phone, context.callerPhone));
 }
@@ -99,7 +101,7 @@ export async function handleTool(
       }
       case "lookup_appointment": {
         const a = lookupAppointment.parse(args);
-        if (!context.trusted && !hasCallerIdentity(context)) return { ok: false, error: "caller_identity_unverified" };
+        if (!context.trusted && (!context.callerVerified || !hasCallerIdentity(context))) return { ok: false, error: "caller_identity_unverified" };
         return calendar.lookupAppointment({ ...a, phone: context.callerPhone || a.phone });
       }
       case "reschedule_appointment": {
@@ -132,12 +134,12 @@ export async function handleTool(
       }
       case "find_contact": {
         const a = findContact.parse(args);
-        if (!context.trusted && !hasCallerIdentity(context)) return { ok: false, error: "caller_identity_unverified" };
+        if (!context.trusted && (!context.callerVerified || !hasCallerIdentity(context))) return { ok: false, error: "caller_identity_unverified" };
         return crm.findContact({ ...a, phone: context.callerPhone || a.phone });
       }
       case "upsert_contact": {
         const a = upsertContactSchema.parse(args);
-        if (!context.trusted && !hasCallerIdentity(context)) return { ok: false, error: "caller_identity_unverified" };
+        if (!context.trusted && (!context.callerVerified || !hasCallerIdentity(context))) return { ok: false, error: "caller_identity_unverified" };
         return crm.upsertContactService({ ...a, phone: context.callerPhone || a.phone });
       }
       case "score_lead": {
@@ -178,7 +180,7 @@ export async function handleTool(
       }
       case "leave_waitlist": {
         const a = leaveWaitlist.parse(args);
-        if (!context.trusted && !hasCallerIdentity(context)) {
+        if (!context.trusted && (!context.callerVerified || !hasCallerIdentity(context))) {
           return { ok: false, error: "caller_identity_unverified" };
         }
         const entry = findWaitlistById(a.waitlist_id);
