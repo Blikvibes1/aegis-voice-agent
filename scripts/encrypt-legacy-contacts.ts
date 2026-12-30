@@ -89,7 +89,7 @@ try {
     while (true) {
       const rows = table === "appointments"
         ? db.prepare("SELECT id, tenant_id, contact_phone, contact_phone_lookup, contact_name, contact_email, notes, deposit_url FROM appointments WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; tenant_id: string; contact_phone: string; contact_phone_lookup: string | null; contact_name: string; contact_email: string | null; notes: string | null; deposit_url: string | null }>
-        : db.prepare("SELECT id, tenant_id, contact_phone, contact_phone_lookup, contact_name, contact_email, notes FROM waitlist WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; contact_phone: string; contact_phone_lookup: string | null; contact_name: string; contact_email: string | null; notes: string | null }>;
+        : db.prepare("SELECT id, tenant_id, contact_phone, contact_phone_lookup, contact_name, contact_email, notes FROM waitlist WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; tenant_id: string; contact_phone: string; contact_phone_lookup: string | null; contact_name: string; contact_email: string | null; notes: string | null }>;
       if (rows.length === 0) break;
       if (apply) db.exec("BEGIN IMMEDIATE;");
       try {
