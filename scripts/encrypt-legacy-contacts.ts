@@ -163,6 +163,66 @@ try {
     }
     return { scanned: tableScanned, changed: tableChanged };
   }
+  function migrateOutboundWebhooks() {
+    let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
+    while (true) {
+      const rows = db.prepare("SELECT id, target_url, payload FROM outbound_webhooks WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; target_url: string; payload: string }>;
+      if (rows.length === 0) break;
+      if (apply) db.exec("BEGIN IMMEDIATE;");
+      try {
+        for (const row of rows) {
+          const urlAad = `outbound_webhooks.target_url:${row.id}`; const payloadAad = `outbound_webhooks.payload:${row.id}`;
+          const urlPlain = plaintext(row.target_url, urlAad)!; const payloadPlain = plaintext(row.payload, payloadAad)!;
+          const needsWork = !row.target_url.startsWith("enc:v1:") || !row.payload.startsWith("enc:v1:");
+          if (needsWork) tableChanged++;
+          if (apply) db.prepare("UPDATE outbound_webhooks SET target_url = ?, payload = ? WHERE id = ?").run(encrypted(urlPlain, urlAad), encrypted(payloadPlain, payloadAad), row.id);
+        }
+        if (apply) db.exec("COMMIT;");
+      } catch (error) { if (apply) db.exec("ROLLBACK;"); throw error; }
+      tableScanned += rows.length; tableCursor = rows[rows.length - 1]!.id;
+    }
+    return { scanned: tableScanned, changed: tableChanged };
+  }
+  function migrateOutboundCampaigns() {
+    let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
+    while (true) {
+      const rows = db.prepare("SELECT id, name, script, target_filter FROM outbound_campaigns WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; name: string; script: string; target_filter: string }>;
+      if (rows.length === 0) break;
+      if (apply) db.exec("BEGIN IMMEDIATE;");
+      try {
+        for (const row of rows) {
+          const nameAad = `outbound_campaigns.name:${row.id}`; const scriptAad = `outbound_campaigns.script:${row.id}`; const filterAad = `outbound_campaigns.target_filter:${row.id}`;
+          const namePlain = plaintext(row.name, nameAad)!; const scriptPlain = plaintext(row.script, scriptAad)!; const filterPlain = plaintext(row.target_filter, filterAad)!;
+          const needsWork = !row.name.startsWith("enc:v1:") || !row.script.startsWith("enc:v1:") || !row.target_filter.startsWith("enc:v1:");
+          if (needsWork) tableChanged++;
+          if (apply) db.prepare("UPDATE outbound_campaigns SET name = ?, script = ?, target_filter = ? WHERE id = ?").run(encrypted(namePlain, nameAad), encrypted(scriptPlain, scriptAad), encrypted(filterPlain, filterAad), row.id);
+        }
+        if (apply) db.exec("COMMIT;");
+      } catch (error) { if (apply) db.exec("ROLLBACK;"); throw error; }
+      tableScanned += rows.length; tableCursor = rows[rows.length - 1]!.id;
+    }
+    return { scanned: tableScanned, changed: tableChanged };
+  }
+  function migrateOutboundCalls() {
+    let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
+    while (true) {
+      const rows = db.prepare("SELECT id, contact_phone, contact_name, result FROM outbound_calls WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; contact_phone: string; contact_name: string | null; result: string | null }>;
+      if (rows.length === 0) break;
+      if (apply) db.exec("BEGIN IMMEDIATE;");
+      try {
+        for (const row of rows) {
+          const phoneAad = `outbound_calls.contact_phone:${row.id}`; const nameAad = `outbound_calls.contact_name:${row.id}`; const resultAad = `outbound_calls.result:${row.id}`;
+          const phonePlain = plaintext(row.contact_phone, phoneAad)!; const namePlain = plaintext(row.contact_name, nameAad); const resultPlain = plaintext(row.result, resultAad);
+          const needsWork = !row.contact_phone.startsWith("enc:v1:") || (row.contact_name !== null && !row.contact_name.startsWith("enc:v1:")) || (row.result !== null && !row.result.startsWith("enc:v1:"));
+          if (needsWork) tableChanged++;
+          if (apply) db.prepare("UPDATE outbound_calls SET contact_phone = ?, contact_name = ?, result = ? WHERE id = ?").run(encrypted(phonePlain, phoneAad), namePlain === null ? null : encrypted(namePlain, nameAad), resultPlain === null ? null : encrypted(resultPlain, resultAad), row.id);
+        }
+        if (apply) db.exec("COMMIT;");
+      } catch (error) { if (apply) db.exec("ROLLBACK;"); throw error; }
+      tableScanned += rows.length; tableCursor = rows[rows.length - 1]!.id;
+    }
+    return { scanned: tableScanned, changed: tableChanged };
+  }
   function migrateCrmEvents() {
     let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
     while (true) {
@@ -280,6 +340,9 @@ try {
   }
   const appointmentMigration = migratePhoneTable("appointments");
   const waitlistMigration = migratePhoneTable("waitlist");
+  const outboundWebhookMigration = migrateOutboundWebhooks();
+  const outboundCampaignMigration = migrateOutboundCampaigns();
+  const outboundCallMigration = migrateOutboundCalls();
   const crmMigration = migrateCrmEvents();
   const auditMigration = migrateAuditLog();
   const ticketMigration = migrateTickets();
@@ -291,6 +354,9 @@ try {
     contacts: { scanned, rows_needing_migration: changed },
     appointments: { scanned: appointmentMigration.scanned, rows_needing_migration: appointmentMigration.changed },
     waitlist: { scanned: waitlistMigration.scanned, rows_needing_migration: waitlistMigration.changed },
+    outbound_webhooks: { scanned: outboundWebhookMigration.scanned, rows_needing_migration: outboundWebhookMigration.changed },
+    outbound_campaigns: { scanned: outboundCampaignMigration.scanned, rows_needing_migration: outboundCampaignMigration.changed },
+    outbound_calls: { scanned: outboundCallMigration.scanned, rows_needing_migration: outboundCallMigration.changed },
     crm_events: { scanned: crmMigration.scanned, rows_needing_migration: crmMigration.changed },
     audit_log: { scanned: auditMigration.scanned, rows_needing_migration: auditMigration.changed },
     tickets: { scanned: ticketMigration.scanned, rows_needing_migration: ticketMigration.changed },
