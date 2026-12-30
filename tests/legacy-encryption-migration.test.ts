@@ -43,6 +43,9 @@ try {
   assert.equal(dryContact.phone_digits, "15550004444", "startup migration must not mutate the contact index during encrypted dry-run");
   afterDryRun.close();
 
+  const refusedApply = run(["--apply"]);
+  assert.notEqual(refusedApply.status, 0);
+  assert.match(refusedApply.stderr, /refusing_to_apply_without_--backup-confirmed/);
   const applied = run(["--apply", "--backup-confirmed"]);
   assert.equal(applied.status, 0, applied.stderr || applied.stdout);
   const migrated = new DatabaseSync(databasePath);
