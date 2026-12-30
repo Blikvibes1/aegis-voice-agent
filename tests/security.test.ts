@@ -4,6 +4,7 @@ import { openMemoryDb, closeDb } from "../src/db/client.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import { resetEnvCache } from "../src/config/env.js";
 import { verifyTwilioSignature } from "../src/webhooks/twilio-voice.js";
+import { resolveTenantContext } from "../src/middleware/tenant.js";
 import { handleTool } from "../src/tools/handler.js";
 import { adminRoutes } from "../src/admin/routes.js";
 import {
@@ -29,6 +30,27 @@ const signature = createHmac("sha1", "twilio-test-token")
   .digest("base64");
 assert.equal(verifyTwilioSignature(url, params, signature), true);
 assert.equal(verifyTwilioSignature(url, params, "invalid"), false);
+
+assert.deepEqual(
+  resolveTenantContext(undefined, ["northline"], "northline"),
+  { ok: true, tenantId: "northline" },
+  "single-tenant deployments resolve to their configured tenant"
+);
+assert.deepEqual(
+  resolveTenantContext(undefined, ["northline", "southridge"], "northline"),
+  { ok: false, error: "tenant_context_required" },
+  "multi-tenant requests without an authenticated tenant fail closed"
+);
+assert.deepEqual(
+  resolveTenantContext("southridge", ["northline", "southridge"], "northline"),
+  { ok: true, tenantId: "southridge" },
+  "authenticated API-key tenant binding selects its own tenant"
+);
+assert.deepEqual(
+  resolveTenantContext("unknown", ["northline", "southridge"], "northline"),
+  { ok: false, error: "unknown_tenant" },
+  "unknown tenant bindings are rejected"
+);
 
 const admin = adminRoutes();
 const enqueueResponse = await admin.request("/outbound/campaigns/camp_test/enqueue", {
