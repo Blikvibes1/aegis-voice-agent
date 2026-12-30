@@ -54,6 +54,8 @@ function migrate(database: DatabaseSync): void {
     }
     ensureCol("contacts", "preferred_language", "TEXT DEFAULT 'en'");
     ensureCol("contacts", "email_lookup", "TEXT");
+    ensureCol("appointments", "contact_phone_lookup", "TEXT");
+    ensureCol("waitlist", "contact_phone_lookup", "TEXT");
     // Earlier releases stored only the last 10 digits, which can collide
     // across countries. Normalize legacy rows to their complete phone digits.
     if (tableExists("contacts") && cols("contacts").includes("phone_digits") && cols("contacts").includes("phone")) {
