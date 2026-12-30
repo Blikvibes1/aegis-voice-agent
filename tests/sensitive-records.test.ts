@@ -6,6 +6,7 @@ import { startTranscript, appendTranscript, getTranscript, listTranscripts } fro
 import { upsertContact } from "../src/db/contacts.js";
 import { recordCrmEvent, listEventsForContact } from "../src/db/crm.js";
 import { audit, listAudit } from "../src/db/audit.js";
+import { recordJobRun, listJobRuns } from "../src/db/job-runs.js";
 import { recordOutboundWebhook, listOutboundWebhooks } from "../src/db/webhooks-out.js";
 import { createCampaign, enqueueCall, listCampaigns, listQueuedCalls, updateCallStatus } from "../src/db/outbound.js";
 
@@ -27,6 +28,10 @@ const rawAudit = db.prepare("SELECT actor, detail FROM audit_log WHERE action = 
 assert.ok(rawAudit.actor.startsWith("enc:v1:")); assert.ok(rawAudit.detail.startsWith("enc:v1:"));
 const auditEntry = listAudit({ action: "test.private_event" })[0] as { actor: string; detail: string };
 assert.equal(auditEntry.actor, "operator@example.test"); assert.ok(auditEntry.detail.includes("sensitive audit detail"));
+recordJobRun("test_sensitive", "ok", { caller_phone: "+15550007777", detail: "private job detail" });
+const rawJob = db.prepare("SELECT detail FROM job_runs WHERE job_name = ?").get("test_sensitive") as { detail: string };
+assert.ok(rawJob.detail.startsWith("enc:v1:"));
+assert.ok(listJobRuns().some((job) => job.job_name === "test_sensitive" && job.detail.includes("private job detail")));
 const campaign = createCampaign({ name: "Private outbound campaign", script: "Call the selected customer", target_filter: { phone: "+15550003333" } });
 const rawCampaign = db.prepare("SELECT name, script, target_filter FROM outbound_campaigns WHERE id = ?").get(campaign.id) as { name: string; script: string; target_filter: string };
 assert.ok(rawCampaign.name.startsWith("enc:v1:")); assert.ok(rawCampaign.script.startsWith("enc:v1:")); assert.ok(rawCampaign.target_filter.startsWith("enc:v1:"));
