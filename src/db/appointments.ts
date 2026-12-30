@@ -367,12 +367,14 @@ export function setDepositInfo(
   status: string,
   url: string | null
 ): void {
+  const encryption = optionalFieldEncryptionFromEnv();
+  const storedUrl = url === null ? null : encryption ? encryption.encrypt(url, aad("deposit_url", appointmentId)) : url;
   getDb()
     .prepare(
       `UPDATE appointments SET deposit_status = ?, deposit_url = ?, updated_at = ?
        WHERE id = ? AND tenant_id = ?`
     )
-    .run(status, url, nowIso(), appointmentId, getTenantId());
+    .run(status, storedUrl, nowIso(), appointmentId, getTenantId());
 }
 
 export function listDueReviews(beforeIso: string, afterIso: string): Appointment[] {
