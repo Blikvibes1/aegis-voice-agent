@@ -125,7 +125,7 @@ if (avail.ok) {
     });
     assert.equal(again.ok, false, "double book should fail");
 
-    const found = calendar.lookupAppointment({ phone: "5551234567" });
+    const found = calendar.lookupAppointment({ phone: "+15551234567" });
     assert.equal(found.appointments.length, 1);
 
     const canceled = await calendar.cancelAppointment({
