@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS contacts (
   phone_digits TEXT NOT NULL,
   name TEXT NOT NULL,
   email TEXT,
+  email_lookup TEXT,
   tags TEXT NOT NULL DEFAULT '[]',
   fields TEXT NOT NULL DEFAULT '{}',
   lead_score INTEGER,
@@ -18,7 +19,7 @@ CREATE TABLE IF NOT EXISTS contacts (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_tenant_phone ON contacts(tenant_id, phone_digits);
-CREATE INDEX IF NOT EXISTS idx_contacts_email ON contacts(email);
+CREATE INDEX IF NOT EXISTS idx_contacts_email_lookup ON contacts(tenant_id, email_lookup);
 
 CREATE TABLE IF NOT EXISTS appointments (
   id TEXT PRIMARY KEY,
