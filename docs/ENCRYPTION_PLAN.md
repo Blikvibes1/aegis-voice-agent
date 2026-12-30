@@ -2,7 +2,7 @@
 
 ## Current status
 
-The current remediation branch has encryption wired into contacts, appointments and waitlist reads/writes. Contact identity fields, tags and arbitrary fields are encrypted; appointment and waitlist names, phone numbers, emails and notes are encrypted; appointment deposit URLs are encrypted on writes. Exact phone/email lookups use HMAC blind indexes. The legacy migration script has dry-run/apply paths for these three tables. This is **not full database encryption**: intake, transcripts, tickets, sessions, CRM events, audit details, outbound payloads and other sensitive tables still require their own migrations. The existing go-live gate must continue to block healthcare/PHI tenants until the full migration is complete and verified.
+The current remediation branch has encryption wired into contacts, appointments and waitlist reads/writes. Contact identity fields, tags and arbitrary fields are encrypted; appointment and waitlist names, phone numbers, emails and notes are encrypted; appointment deposit URLs are encrypted on writes. Exact phone/email lookups use HMAC blind indexes. The legacy migration script has dry-run/apply paths for these three tables. This is **not full database encryption**: intake, tickets, CRM events, audit details, outbound payloads and other sensitive tables still require their own migrations. The existing go-live gate must continue to block healthcare/PHI tenants until the full migration is complete and verified.
 
 ## Sensitive data inventory
 
@@ -38,9 +38,11 @@ FAQ content and static business configuration are not automatically personal dat
 - Contact inserts and updates encrypt phone, name, email, tags and arbitrary fields with AES-256-GCM and row/column associated data when encryption keys are configured.
 - Appointment inserts and reads encrypt/decrypt contact name, phone, email, notes and deposit URL. Deposit URL updates are encrypted as well.
 - Waitlist inserts and reads encrypt/decrypt contact name, phone, email and notes.
+- Session message and metadata JSON payloads are encrypted on insert/update and decrypted on reads; the existing expiry timestamp and purge path remain queryable.
+- Call transcript phone numbers, recording URLs, transcript text and summaries are encrypted on insert/update and decrypted on reads.
 - Contact phone/email and appointment/waitlist phone lookups use HMAC-SHA-256 blind indexes; raw normalized lookup values are not stored in lookup columns.
 - Production refuses these protected read/write paths without the encryption keyring and lookup key.
-- The migration script covers contacts, appointments and waitlist, defaults to read-only dry-run, uses bounded batches, and authenticates already-encrypted values. Existing records still require a controlled migration before encryption-enabled production code is deployed. Intake, transcripts, tickets, sessions and other sensitive tables remain unencrypted.
+- The migration script covers contacts, appointments, waitlist, sessions and call transcripts, defaults to read-only dry-run, uses bounded batches, and authenticates already-encrypted values. Existing records still require a controlled migration before encryption-enabled production code is deployed. Intake, transcripts, tickets, sessions and other sensitive tables remain unencrypted.
 
 ## Rollout sequence
 
@@ -56,7 +58,7 @@ FAQ content and static business configuration are not automatically personal dat
 
 ## Sensitive-record migration command
 
-Run `npm run migrate:encrypt-contacts` (legacy script name retained) for a read-only dry run across contacts, appointments and waitlist. It processes records in bounded batches. Apply mode requires both `--apply` and the explicit `--backup-confirmed` acknowledgement. Run the dry run first, stop application writes during the maintenance window, preserve and verify a database backup, then apply using the same keyring that will be used by the application. The script is idempotent for already-encrypted fields and authenticates existing envelopes before skipping them. The `--backup-confirmed` flag is an operator attestation; the script does not create or verify the backup.
+Run `npm run migrate:encrypt-sensitive-records` (or the legacy alias `npm run migrate:encrypt-contacts`) for a read-only dry run across contacts, appointments, waitlist, sessions and call transcripts. It processes records in bounded batches. Apply mode requires both `--apply` and the explicit `--backup-confirmed` acknowledgement. Run the dry run first, stop application writes during the maintenance window, preserve and verify a database backup, then apply using the same keyring that will be used by the application. The script is idempotent for already-encrypted fields and authenticates existing envelopes before skipping them. The `--backup-confirmed` flag is an operator attestation; the script does not create or verify the backup.
 
 ## Release rules
 
