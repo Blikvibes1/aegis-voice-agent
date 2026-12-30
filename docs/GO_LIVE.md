@@ -58,7 +58,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 - [ ] Log drain and host monitoring
 - [ ] Backup SQLite daily and test restoration
 - [ ] Monitor webhook delivery failures; retries are not durable in this build
-- [ ] Use one application worker until cross-process job locking is implemented
+- [ ] Run a single server instance only; its embedded scheduler already runs jobs. Do not also run the standalone jobs worker or additional server replicas until cross-process job/session coordination is implemented
 - [ ] Define data retention and deletion for every stored data category
 
 ## Explicitly unsupported
