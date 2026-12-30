@@ -2,7 +2,7 @@
 
 ## Current status
 
-The database currently stores personal and potentially health-related data as ordinary SQLite text/JSON. The new AES-256-GCM and HMAC blind-index primitives are isolated utilities only; they are **not yet wired into database reads/writes**. The existing go-live gate must continue to block healthcare/PHI tenants until the full migration is complete and verified.
+The current remediation branch has a first contact-encryption slice wired into database reads and writes. Contact phone, name, email, tags and arbitrary fields are encrypted when the keyring is configured, with HMAC blind indexes for exact phone/email lookup. A controlled legacy-contact migration is available. This is **not full database encryption**: appointments, waitlist, intake, transcripts, tickets, sessions and other sensitive tables still require their own migrations. The existing go-live gate must continue to block healthcare/PHI tenants until the full migration is complete and verified.
 
 ## Sensitive data inventory
 
