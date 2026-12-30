@@ -9,9 +9,12 @@ process.env.OPENAI_API_KEY = "test-key";
 process.env.NODE_ENV = "test";
 process.env.BUSINESS_CONFIG_PATH = "./config/business.yaml";
 process.env.TENANT_ID = "northline";
+process.env.DATA_ENCRYPTION_KEYS = JSON.stringify({ test: Buffer.alloc(32, 1).toString("base64") });
+process.env.DATA_ENCRYPTION_ACTIVE_KEY_ID = "test";
+process.env.DATA_LOOKUP_KEY = Buffer.alloc(32, 2).toString("base64");
 
 setDefaultTenant("northline");
-openMemoryDb();
+const testDb = openMemoryDb();
 
 function nextWeekdayChicago(): { start: string; end: string } {
   const base = new Date();
@@ -127,6 +130,12 @@ if (avail.ok) {
 
     const found = calendar.lookupAppointment({ phone: "+15551234567" });
     assert.equal(found.appointments.length, 1);
+    const rawAppointment = testDb.prepare("SELECT contact_name, contact_phone, contact_email, contact_phone_lookup FROM appointments WHERE id = ?").get(booked.appointment.id) as { contact_name: string; contact_phone: string; contact_email: string; contact_phone_lookup: string };
+    assert.ok(rawAppointment.contact_name.startsWith("enc:v1:"));
+    assert.ok(rawAppointment.contact_phone.startsWith("enc:v1:"));
+    assert.ok(rawAppointment.contact_email.startsWith("enc:v1:"));
+    assert.match(rawAppointment.contact_phone_lookup, /^[a-f0-9]{64}$/);
+    assert.equal("contact_phone_lookup" in booked.appointment, false);
 
     const canceled = await calendar.cancelAppointment({
       appointment_id: booked.appointment.id,
