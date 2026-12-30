@@ -33,8 +33,8 @@ function emit(level: Level, msg: string, fields?: Record<string, unknown>): void
 }
 
 const SENSITIVE_LOG_KEY = /(password|secret|api[_-]?key|token|authorization|phone|email|name|address|patient|member|allerg|medicat|diagnos|health|symptom|payer|insurance|group_number|transcript|recording|payload|body|subject|message|notes|raw_fields|detail|caller|from_number|to_number|actor|summary|outcome|prompt|query|input|stack)/i;
-const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi;
-const PHONE_PATTERN = /\\+?\\d[\\d\\s().-]{7,}\\d/g;
+const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const PHONE_PATTERN = /\+?\d[\d\s().-]{7,}\d/g;
 
 function sanitizeValue(key: string, value: unknown, depth = 0): unknown {
   if (SENSITIVE_LOG_KEY.test(key)) {
