@@ -176,14 +176,37 @@ export function createApp() {
     }
   });
 
-  app.get("/ready", (c) => {
+  app.get("/ready", async (c) => {
     try {
       getDb().prepare("SELECT 1").get();
       loadBusiness();
-      if (!getEnv().OPENAI_API_KEY) {
-        return c.json({ ok: false, reason: "missing_openai_key" }, 503);
+      const env = getEnv();
+
+      if (env.LLM_PROVIDER === "ollama") {
+        // Ollama exposes model inventory at /api/tags; readiness should not
+        // claim success when the configured local model is absent or offline.
+        const tagsUrl = new URL("/api/tags", env.LLM_BASE_URL);
+        let response: Response;
+        try {
+          response = await fetch(tagsUrl, { signal: AbortSignal.timeout(3_000) });
+        } catch {
+          return c.json({ ok: false, reason: "local_model_server_unavailable" }, 503);
+        }
+        if (!response.ok) {
+          return c.json({ ok: false, reason: "local_model_server_unavailable" }, 503);
+        }
+        const inventory = await response.json().catch(() => null) as
+          | { models?: Array<{ name?: string }> }
+          | null;
+        const modelAvailable = Boolean(inventory?.models?.some((model) => model.name === env.LLM_MODEL));
+        if (!modelAvailable) {
+          return c.json({ ok: false, reason: "configured_local_model_not_pulled" }, 503);
+        }
+      } else if (!(env.LLM_API_KEY || env.OPENAI_API_KEY)) {
+        return c.json({ ok: false, reason: "missing_llm_api_key" }, 503);
       }
-      return c.json({ ok: true });
+
+      return c.json({ ok: true, llm_provider: env.LLM_PROVIDER, model: env.LLM_MODEL });
     } catch (err) {
       return c.json(
         {

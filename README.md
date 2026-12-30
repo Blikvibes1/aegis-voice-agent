@@ -32,7 +32,7 @@ npm run go-live-check
 npm run dev
 ```
 
-AEGIS defaults to **local Ollama inference** (`qwen2.5:7b`) through its OpenAI-compatible chat-completions endpoint. This avoids per-token hosted-model charges; inference runs on your own machine/server and uses its CPU/RAM/GPU. Live model evaluations are opt-in with `EVAL_MODE=live` and require the configured model server to be reachable.
+AEGIS defaults to **local Ollama inference** (`qwen2.5:7b`) through its OpenAI-compatible chat-completions endpoint. This avoids per-token hosted-model charges; inference runs on your own machine/server and uses its CPU/RAM/GPU. Live model evaluations are opt-in with `EVAL_MODE=live` and require the configured model server to be reachable. For Docker, set `LLM_BASE_URL=http://host.docker.internal:11434/v1` in `.env` and make the Ollama host reachable only on a trusted private network.
 
 Open:
 

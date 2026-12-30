@@ -54,6 +54,12 @@ export async function vapiWebhook(c: Context) {
 
   // Assistant config bootstrap
   if (type === "assistant-request" || type === "assistant.request") {
+    if (getEnv().LLM_PROVIDER !== "openai-compatible") {
+      return c.json({
+        error: "vapi_hosted_model_not_configured",
+        message: "This deployment uses local Ollama. Use the ElevenLabs custom-LLM integration or configure a reachable OpenAI-compatible provider for Vapi.",
+      }, 501);
+    }
     const system = await getSystemPrompt();
     const business = loadBusiness();
     return c.json({
@@ -61,7 +67,7 @@ export async function vapiWebhook(c: Context) {
         name: business.agent.spoken_name,
         model: {
           provider: "openai",
-          model: getEnv().OPENAI_MODEL,
+          model: getEnv().LLM_MODEL,
           systemPrompt: system,
           tools: toolDefinitions.map((t) => ({
             type: "function",
