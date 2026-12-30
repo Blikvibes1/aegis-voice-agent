@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS waitlist (
   contact_id TEXT,
   contact_name TEXT NOT NULL,
   contact_phone TEXT NOT NULL,
+  contact_phone_lookup TEXT,
   contact_email TEXT,
   service_id TEXT NOT NULL,
   location_id TEXT,
