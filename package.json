@@ -17,7 +17,7 @@
     "migrate:encrypt-contacts": "tsx scripts/encrypt-legacy-contacts.ts",
     "migrate:encrypt-sensitive-records": "tsx scripts/encrypt-legacy-contacts.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx tests/llm-config.test.ts && tsx tests/field-encryption.test.ts && tsx tests/elevenlabs-llm.test.ts && tsx tests/elevenlabs-tools.test.ts && tsx tests/hours.test.ts && tsx tests/calendar.test.ts && tsx tests/contacts.test.ts && tsx tests/tools.test.ts && tsx tests/metrics.test.ts && tsx tests/waitlist-faq.test.ts && tsx tests/sensitive-records.test.ts && tsx tests/legacy-encryption-migration.test.ts && tsx tests/security.test.ts",
+    "test": "tsx tests/llm-config.test.ts && tsx tests/field-encryption.test.ts && tsx tests/elevenlabs-llm.test.ts && tsx tests/elevenlabs-tools.test.ts && tsx tests/hours.test.ts && tsx tests/calendar.test.ts && tsx tests/contacts.test.ts && tsx tests/tools.test.ts && tsx tests/metrics.test.ts && tsx tests/waitlist-faq.test.ts && tsx tests/sensitive-records.test.ts && tsx tests/legacy-encryption-migration.test.ts && tsx tests/logger.test.ts && tsx tests/security.test.ts",
     "ci": "npm run typecheck && npm test && npm run compose && EVAL_MODE=heuristic npm run eval"
   },
   "dependencies": {
