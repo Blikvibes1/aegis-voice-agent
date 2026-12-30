@@ -92,6 +92,7 @@ async function serviceAccountAccessToken(): Promise<string | null> {
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
       assertion: jwt,
     }),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
     logger.error("google sa token failed", { status: res.status, body: await res.text() });
@@ -128,6 +129,7 @@ async function oauthRefreshAccessToken(): Promise<string | null> {
       refresh_token: env.GOOGLE_REFRESH_TOKEN,
       grant_type: "refresh_token",
     }),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
     logger.error("google oauth refresh failed", {
@@ -165,6 +167,7 @@ async function gcalFetch(
     : `https://www.googleapis.com/calendar/v3${path}`;
   return fetch(url, {
     ...init,
+    signal: init?.signal ?? AbortSignal.timeout(15_000),
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
