@@ -34,7 +34,8 @@ function aad(column: string, id: string): string { return `waitlist.${column}:${
 function map(r: Row): WaitlistEntry {
   const encryption = optionalFieldEncryptionFromEnv();
   const read = (column: string, value: string | null) => value === null ? null : encryption ? encryption.decrypt(value, aad(column, r.id)) : value;
-  const { contact_phone_lookup: _lookup, ...publicRow } = r;
+  const publicRow = { ...r };
+  delete publicRow.contact_phone_lookup;
   return {
     ...publicRow,
     contact_name: read("contact_name", r.contact_name)!,
