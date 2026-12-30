@@ -73,6 +73,16 @@ assert.equal((invalidPhone as { error: string }).error, "invalid_arguments");
 
 const unverifiedLookup = await handleTool("lookup_appointment", { phone: "+15551234567" });
 assert.equal((unverifiedLookup as { error: string }).error, "caller_identity_unverified");
+const callerIdOnlyLookup = await handleTool(
+  "lookup_appointment",
+  { phone: "+15551234567" },
+  { callerPhone: "+15551234567" }
+);
+assert.equal(
+  (callerIdOnlyLookup as { error: string }).error,
+  "caller_identity_unverified",
+  "provider-authenticated caller ID alone must not authorize access to existing appointment records"
+);
 
 const unverifiedBooking = await handleTool("book_appointment", {
   service_id: "new_patient",
@@ -113,13 +123,31 @@ assert.equal(
 );
 
 const appointmentCollisionStart = new Date(Date.now() + 2 * 86_400_000);
-createAppointment({
+const collisionAppointment = createAppointment({
   service_id: "new_patient",
   start_iso: appointmentCollisionStart.toISOString(),
   end_iso: new Date(appointmentCollisionStart.getTime() + 30 * 60_000).toISOString(),
   contact_name: "Country Collision",
   contact_phone: "+15559876543",
 });
+assert.deepEqual(
+  await handleTool(
+    "cancel_appointment",
+    { appointment_id: collisionAppointment.id },
+    { callerPhone: "+15559876543" }
+  ),
+  { ok: false, error: "not_found" },
+  "caller ID alone must not authorize cancellation of an existing appointment"
+);
+assert.deepEqual(
+  await handleTool(
+    "cancel_appointment",
+    { appointment_id: collisionAppointment.id },
+    { callerPhone: "+15559876543", callerVerified: true }
+  ).then((result) => ({ ok: (result as { ok: boolean }).ok })),
+  { ok: true },
+  "a separately verified caller can access their matching appointment"
+);
 assert.equal(
   findLatestBookedByPhone("+4415559876543"),
   null,
@@ -143,9 +171,14 @@ const active = addToWaitlist({
   service_id: "new_patient",
 });
 assert.deepEqual(
-  await handleTool("leave_waitlist", { waitlist_id: active.id }, { callerPhone: "+4415559876543" }),
+  await handleTool("leave_waitlist", { waitlist_id: active.id }, { callerPhone: "+15559876543" }),
+  { ok: false, error: "caller_identity_unverified" },
+  "caller ID alone must not authorize waitlist record access"
+);
+assert.deepEqual(
+  await handleTool("leave_waitlist", { waitlist_id: active.id }, { callerPhone: "+4415559876543", callerVerified: true }),
   { ok: false, error: "not_found" },
-  "a caller with matching trailing digits but a different country code cannot cancel another caller’s waitlist entry"
+  "a verified caller with matching trailing digits but a different country code cannot cancel another caller’s waitlist entry"
 );
 assert.deepEqual(
   await handleTool("list_waitlist", {}, { callerPhone: "+15559876543" }),
@@ -164,7 +197,7 @@ const ticketResult = await handleTool(
   { contact_phone: "+4415559876543", subject: "Callback", body: "Please call me" },
   { callerPhone: "+15559876543" }
 );
-assert.equal((ticketResult as { ticket: { contact_phone: string } }).ticket.contact_phone, "+15559876543", "ticket phone is bound to verified caller identity");
+assert.equal((ticketResult as { ticket: { contact_phone: string } }).ticket.contact_phone, "+15559876543", "ticket phone is bound to the provider-supplied caller number, not an LLM-invented number");
 
 closeDb();
 console.log("security.test.ts passed");
