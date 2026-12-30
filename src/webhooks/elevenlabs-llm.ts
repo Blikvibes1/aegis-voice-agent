@@ -43,7 +43,13 @@ export async function elevenLabsLlmProxy(c: Context) {
         "Accept": "text/event-stream",
         "Authorization": "Bearer ollama",
       },
-      body: JSON.stringify({ ...payload, model: env.LLM_MODEL, stream: true }),
+      body: JSON.stringify({
+        ...payload,
+        model: env.LLM_MODEL,
+        stream: true,
+        max_tokens: env.OPENAI_MAX_TOKENS,
+        max_completion_tokens: env.OPENAI_MAX_TOKENS,
+      }),
       signal: AbortSignal.timeout(120_000),
     });
   } catch (err) {

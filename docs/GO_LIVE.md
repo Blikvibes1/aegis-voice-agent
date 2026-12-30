@@ -9,7 +9,7 @@ The following capabilities remain unsupported and must not be represented as wor
 - Field-level encryption and key management/rotation for patient, appointment, session and intake data.
 - Sensitive intake writes (disabled in the tool handler).
 - Recording notice/consent enforcement in provider call flows.
-- Actual provider call handoff/transfer.
+- ElevenLabs native call transfer must be configured and live-tested before it is treated as supported; the AEGIS fallback transfer handler remains unavailable.
 - Verified payment webhook settlement and reconciliation.
 - Provider-to-tenant routing for multi-tenant telephony webhooks.
 - Durable outbound webhook retry/idempotency and cross-process job locking.
@@ -23,11 +23,11 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 - [ ] For ElevenLabs, configure ELEVENLABS_LLM_API_KEY (32+ random characters) and ELEVENLABS_AGENT_ID; configure the agent Custom LLM URL as https://YOUR_HOST/elevenlabs/v1/chat/completions and store the same secret in ElevenLabs
 - [ ] If intentionally using `LLM_PROVIDER=openai-compatible`, set `LLM_API_KEY` and confirm provider pricing before enabling it
 - [ ] Strong `API_KEYS` (long random, rotate quarterly)
-- [ ] Real `OPENAI_API_KEY`
+- [ ] The configured local Ollama model is available to the application; no hosted LLM key is needed for the default setup
 - [ ] `PUBLIC_BASE_URL=https://your-domain` (HTTPS)
 - [ ] `CORS_ORIGINS` limited to your admin UI only
 - [ ] Persistent volume for `DATABASE_PATH`
-- [ ] Configure a provider webhook signing secret: `VAPI_WEBHOOK_SECRET`, `RETELL_API_KEY`, or `TWILIO_AUTH_TOKEN`
+- [ ] Configure `ELEVENLABS_LLM_API_KEY` for the ElevenLabs custom-LLM gateway; if using legacy Vapi, Retell or Twilio webhooks, configure their provider signing secret too
 
 ## 2. Tenant config
 

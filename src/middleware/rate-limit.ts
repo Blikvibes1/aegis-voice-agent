@@ -1,15 +1,20 @@
 import type { Context, Next } from "hono";
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { getEnv } from "../config/env.js";
 
 type Bucket = { count: number; resetAt: number };
 
 const buckets = new Map<string, Bucket>();
 
-function clientKey(c: Context): string {
+function clientKey(c: Context, elevenLabsKey: string | undefined): string {
   if (c.req.path === "/elevenlabs/v1/chat/completions") {
-    const token = c.req.header("authorization") || "";
-    return `elevenlabs:${createHash("sha256").update(token).digest("hex")}`;
+    const token = (c.req.header("authorization") || "").replace(/^Bearer\\s+/i, "");
+    if (elevenLabsKey && token) {
+      const providedHash = createHash("sha256").update(token).digest();
+      const expectedHash = createHash("sha256").update(elevenLabsKey).digest();
+      if (timingSafeEqual(providedHash, expectedHash)) return `elevenlabs:${expectedHash.toString("hex")}`;
+    }
+    return "public";
   }
   const auth = c.get("auth");
   if (auth?.key_id) return `key:${auth.key_id}`;
@@ -20,7 +25,7 @@ function clientKey(c: Context): string {
 
 export async function rateLimit(c: Context, next: Next) {
   const env = getEnv();
-  const key = clientKey(c);
+  const key = clientKey(c, env.ELEVENLABS_LLM_API_KEY);
   const now = Date.now();
   let bucket = buckets.get(key);
 

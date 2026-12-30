@@ -4,7 +4,7 @@
 
 ## What you get
 
-- Voice/text agent: check availability, book, reschedule, cancel and qualify (provider handoff is not implemented)
+- Voice/text agent: check availability, book, reschedule, cancel and qualify; ElevenLabs native call transfer is being integrated, while the AEGIS fallback handoff remains disabled
 - SQLite data layer (appointments, contacts, waitlist, intake, tickets, transcripts, FAQ)
 - Timezone-correct availability
 - Google / Microsoft Calendar sync; Calendly availability hint is read-only
@@ -61,7 +61,7 @@ Before any production use, you still need:
 
 1. HTTPS host + persistent volume for SQLite  
 2. Reachable local Ollama model server (or an intentionally configured OpenAI-compatible provider) + strong `API_KEYS`  
-3. One telephony provider with its webhook signing secret configured  
+3. ElevenLabs Agents configured with the authenticated AEGIS custom-LLM gateway and a supported phone/SIP connection; legacy provider webhooks still require their own signing secrets  
 4. Optional Twilio SMS, email, calendar, Stripe  
 
 ## License
