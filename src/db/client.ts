@@ -56,14 +56,14 @@ function migrate(database: DatabaseSync): void {
     ensureCol("contacts", "email_lookup", "TEXT");
     ensureCol("appointments", "contact_phone_lookup", "TEXT");
     ensureCol("waitlist", "contact_phone_lookup", "TEXT");
-    // Earlier releases stored only the last 10 digits, which can collide
-    // across countries. Normalize legacy rows to their complete phone digits.
-    if (tableExists("contacts") && cols("contacts").includes("phone_digits") && cols("contacts").includes("phone")) {
-      const rows = database.prepare("SELECT id, phone FROM contacts").all() as Array<{ id: string; phone: string }>;
+    // Keep data backfills out of startup/schema migration. In encryption mode,
+    // the explicit migration script computes HMAC indexes; even its dry-run
+    // must not silently rewrite contact rows.
+    const encryptionConfigured = Boolean(getEnv().DATA_ENCRYPTION_KEYS || getEnv().DATA_ENCRYPTION_ACTIVE_KEY_ID || getEnv().DATA_LOOKUP_KEY);
+    if (!encryptionConfigured && tableExists("contacts") && cols("contacts").includes("phone_digits") && cols("contacts").includes("phone")) {
+      const rows = database.prepare("SELECT id, phone FROM contacts").all() as Array<{ id: string; phone: string }>; 
       const updatePhone = database.prepare("UPDATE contacts SET phone_digits = ? WHERE id = ?");
       for (const row of rows) {
-        // Encrypted phone envelopes must never be normalized as plaintext.
-        // Doing so would destroy their HMAC blind-index lookup value.
         if (row.phone.startsWith("enc:v1:")) continue;
         const fullDigits = row.phone.replace(/\D/g, "");
         if (fullDigits) updatePhone.run(fullDigits, row.id);
