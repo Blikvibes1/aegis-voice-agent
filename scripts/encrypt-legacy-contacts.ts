@@ -170,6 +170,26 @@ try {
     }
     return { scanned: tableScanned, changed: tableChanged };
   }
+  function migrateJobRuns() {
+    let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
+    while (true) {
+      const rows = db.prepare("SELECT id, detail FROM job_runs WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; detail: string }>;
+      if (rows.length === 0) break;
+      if (apply) db.exec("BEGIN IMMEDIATE;");
+      try {
+        for (const row of rows) {
+          const detailAad = `job_runs.detail:${row.id}`;
+          const detailPlain = plaintext(row.detail, detailAad)!;
+          const needsWork = needsMigration(row.detail);
+          if (needsWork) tableChanged++;
+          if (apply) db.prepare("UPDATE job_runs SET detail = ? WHERE id = ?").run(encrypted(detailPlain, detailAad), row.id);
+        }
+        if (apply) db.exec("COMMIT;");
+      } catch (error) { if (apply) db.exec("ROLLBACK;"); throw error; }
+      tableScanned += rows.length; tableCursor = rows[rows.length - 1]!.id;
+    }
+    return { scanned: tableScanned, changed: tableChanged };
+  }
   function migrateOutboundWebhooks() {
     let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
     while (true) {
@@ -347,6 +367,7 @@ try {
   }
   const appointmentMigration = migratePhoneTable("appointments");
   const waitlistMigration = migratePhoneTable("waitlist");
+  const jobRunMigration = migrateJobRuns();
   const outboundWebhookMigration = migrateOutboundWebhooks();
   const outboundCampaignMigration = migrateOutboundCampaigns();
   const outboundCallMigration = migrateOutboundCalls();
@@ -361,6 +382,7 @@ try {
     contacts: { scanned, rows_needing_migration: changed },
     appointments: { scanned: appointmentMigration.scanned, rows_needing_migration: appointmentMigration.changed },
     waitlist: { scanned: waitlistMigration.scanned, rows_needing_migration: waitlistMigration.changed },
+    job_runs: { scanned: jobRunMigration.scanned, rows_needing_migration: jobRunMigration.changed },
     outbound_webhooks: { scanned: outboundWebhookMigration.scanned, rows_needing_migration: outboundWebhookMigration.changed },
     outbound_campaigns: { scanned: outboundCampaignMigration.scanned, rows_needing_migration: outboundCampaignMigration.changed },
     outbound_calls: { scanned: outboundCallMigration.scanned, rows_needing_migration: outboundCallMigration.changed },
