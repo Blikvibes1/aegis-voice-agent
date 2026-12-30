@@ -26,13 +26,16 @@ export function getComplianceReport(): ComplianceReport {
   );
   const phi = Boolean(business.compliance?.phi) || healthcareVertical;
   const recording = Boolean(business.compliance?.recording_notice);
+  const encryptionConfigured = Boolean(
+    env.DATA_ENCRYPTION_KEYS && env.DATA_ENCRYPTION_ACTIVE_KEY_ID && env.DATA_LOOKUP_KEY
+  );
   const recommendations: string[] = [
-    "Sensitive intake writes are disabled because field-level encryption and protected retention are not implemented.",
+    "Sensitive intake writes remain disabled until legacy migration, protected retention and consent controls are verified.",
   ];
 
   if (phi) {
     recommendations.push(
-      "Field-level encryption is not implemented. ENCRYPTION_KEY alone does not encrypt stored intake, contact, or transcript data; do not handle PHI with this build."
+      "Field-level encryption is partial and legacy data is not yet migrated. Remaining data paths, exports, logs, encrypted backups and provider processing must be verified before PHI handling."
     );
     recommendations.push(
       "Execute a BAA with the LLM provider and hosting vendor before any PHI processing."
@@ -54,10 +57,14 @@ export function getComplianceReport(): ComplianceReport {
     phi_mode: phi,
     recording_notice_required: recording,
     encryption_at_rest: phi
-      ? "not_implemented"
-      : env.DATABASE_PATH.includes(":memory:")
-        ? "memory"
-        : "filesystem-dependent",
+      ? encryptionConfigured
+        ? "partial_field_level_unmigrated"
+        : "not_configured"
+      : encryptionConfigured
+        ? "partial_field_level"
+        : env.DATABASE_PATH.includes(":memory:")
+          ? "memory"
+          : "filesystem-dependent",
     audit_retention_days: env.AUDIT_RETENTION_DAYS ?? 365,
     transcript_retention_days: env.TRANSCRIPT_RETENTION_DAYS ?? 90,
     recommendations,
