@@ -52,6 +52,7 @@ export async function sendSmsRaw(
         "Content-Type": "application/x-www-form-urlencoded",
       },
       body: form.toString(),
+      signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
       const text = await res.text();
@@ -87,6 +88,7 @@ async function sendEmail(
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ from, to: [to], subject, text }),
+        signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) {
         logger.error("resend failed", {
@@ -125,6 +127,7 @@ async function sendEmail(
           TextBody: text,
           MessageStream: "outbound",
         }),
+        signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) {
         logger.error("postmark failed", {
