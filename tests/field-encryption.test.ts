@@ -6,7 +6,6 @@ const key1 = randomBytes(32);
 const key2 = randomBytes(32);
 const lookupKey = randomBytes(32);
 const k1 = key1.toString("base64");
-const k2 = key2.toString("base64");
 const lookup = lookupKey.toString("base64");
 
 const first = createFieldEncryption({
