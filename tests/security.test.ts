@@ -67,6 +67,11 @@ assert.equal(findOfferedWaitlistByPhone("+15551234567")?.id, entry.id);
 assert.equal(markWaitlistBooked(entry.id), true);
 assert.equal(markWaitlistBooked(entry.id), false, "an offer can only be claimed once");
 assert.equal(findOfferedWaitlistByPhone("+15551234567"), null);
+assert.equal(
+  (await import("../src/db/waitlist.js")).cancelWaitlist(entry.id),
+  null,
+  "a booked waitlist entry cannot be canceled as though it were still waiting"
+);
 
 const retry = addToWaitlist({
   contact_name: "Waitlist Retry",
