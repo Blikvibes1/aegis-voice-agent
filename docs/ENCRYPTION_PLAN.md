@@ -44,6 +44,7 @@ FAQ content and static business configuration are not automatically personal dat
 - Audit actor identifiers and serialized detail payloads are encrypted; action names and timestamps remain queryable.
 - Outbound webhook target URLs and payloads are encrypted.
 - Job-run detail JSON is encrypted through a shared database helper used by reminder and review workers.
+- Application logging recursively redacts common sensitive field names and masks phone/email patterns in log fields and message strings; this is defense in depth, not a substitute for reviewing every log/export path.
 - Outbound campaign names, scripts and target filters are encrypted; outbound call phone/name/result fields are encrypted.
 - Audit actors and serialized detail payloads are encrypted; event action names and timestamps remain queryable.
 - Session message and metadata JSON payloads are encrypted on insert/update and decrypted on reads; the existing expiry timestamp and purge path remain queryable.
