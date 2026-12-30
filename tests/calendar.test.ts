@@ -3,7 +3,7 @@ import { openMemoryDb, closeDb } from "../src/db/client.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import * as calendar from "../src/services/calendar.js";
 import { loadBusiness } from "../src/services/business.js";
-import { findAppointmentById, setDepositInfo } from "../src/db/appointments.js";
+import { findAppointmentById, findLatestBookedByPhone, setDepositInfo } from "../src/db/appointments.js";
 import { zonedLocalToUtc, zonedParts } from "../src/lib/hours.js";
 
 process.env.OPENAI_API_KEY = "test-key";
@@ -131,6 +131,9 @@ if (avail.ok) {
 
     const found = calendar.lookupAppointment({ phone: "+15551234567" });
     assert.equal(found.appointments.length, 1);
+    // The latest-booked helper must use the same tenant-scoped blind index
+    // as inserts and ordinary lookups when field encryption is enabled.
+    assert.equal(findLatestBookedByPhone("+15551234567")?.id, booked.appointment.id);
     const rawAppointment = testDb.prepare("SELECT contact_name, contact_phone, contact_email, contact_phone_lookup FROM appointments WHERE id = ?").get(booked.appointment.id) as { contact_name: string; contact_phone: string; contact_email: string; contact_phone_lookup: string };
     assert.ok(rawAppointment.contact_name.startsWith("enc:v1:"));
     assert.ok(rawAppointment.contact_phone.startsWith("enc:v1:"));
