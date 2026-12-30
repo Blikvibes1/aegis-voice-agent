@@ -139,13 +139,67 @@ try {
     }
     return { scanned: tableScanned, changed: tableChanged };
   }
+  function migrateSessions() {
+    let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
+    while (true) {
+      const rows = db.prepare("SELECT id, messages, meta FROM sessions WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; messages: string; meta: string }>;
+      if (rows.length === 0) break;
+      if (apply) db.exec("BEGIN IMMEDIATE;");
+      try {
+        for (const row of rows) {
+          const messagesAad = `sessions.messages:${row.id}`; const metaAad = `sessions.meta:${row.id}`;
+          const messagesPlain = plaintext(row.messages, messagesAad)!; const metaPlain = plaintext(row.meta, metaAad)!;
+          const needsWork = !row.messages.startsWith("enc:v1:") || !row.meta.startsWith("enc:v1:");
+          if (needsWork) tableChanged++;
+          if (apply) db.prepare("UPDATE sessions SET messages = ?, meta = ? WHERE id = ?").run(encrypted(messagesPlain, messagesAad), encrypted(metaPlain, metaAad), row.id);
+        }
+        if (apply) db.exec("COMMIT;");
+      } catch (error) { if (apply) db.exec("ROLLBACK;"); throw error; }
+      tableScanned += rows.length; tableCursor = rows[rows.length - 1]!.id;
+    }
+    return { scanned: tableScanned, changed: tableChanged };
+  }
+  function migrateTranscripts() {
+    let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
+    while (true) {
+      const rows = db.prepare("SELECT id, from_number, to_number, recording_url, transcript, summary FROM call_transcripts WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; from_number: string | null; to_number: string | null; recording_url: string | null; transcript: string; summary: string | null }>;
+      if (rows.length === 0) break;
+      if (apply) db.exec("BEGIN IMMEDIATE;");
+      try {
+        for (const row of rows) {
+          const fromAad = `call_transcripts.from_number:${row.id}`; const toAad = `call_transcripts.to_number:${row.id}`;
+          const recordingAad = `call_transcripts.recording_url:${row.id}`; const transcriptAad = `call_transcripts.transcript:${row.id}`;
+          const summaryAad = `call_transcripts.summary:${row.id}`;
+          const fromPlain = plaintext(row.from_number, fromAad); const toPlain = plaintext(row.to_number, toAad);
+          const recordingPlain = plaintext(row.recording_url, recordingAad); const transcriptPlain = plaintext(row.transcript, transcriptAad)!;
+          const summaryPlain = plaintext(row.summary, summaryAad);
+          const needsWork = (row.from_number !== null && !row.from_number.startsWith("enc:v1:")) ||
+            (row.to_number !== null && !row.to_number.startsWith("enc:v1:")) ||
+            (row.recording_url !== null && !row.recording_url.startsWith("enc:v1:")) ||
+            !row.transcript.startsWith("enc:v1:") || (row.summary !== null && !row.summary.startsWith("enc:v1:"));
+          if (needsWork) tableChanged++;
+          if (apply) db.prepare("UPDATE call_transcripts SET from_number = ?, to_number = ?, recording_url = ?, transcript = ?, summary = ? WHERE id = ?").run(
+            fromPlain === null ? null : encrypted(fromPlain, fromAad), toPlain === null ? null : encrypted(toPlain, toAad),
+            recordingPlain === null ? null : encrypted(recordingPlain, recordingAad), encrypted(transcriptPlain, transcriptAad),
+            summaryPlain === null ? null : encrypted(summaryPlain, summaryAad), row.id);
+        }
+        if (apply) db.exec("COMMIT;");
+      } catch (error) { if (apply) db.exec("ROLLBACK;"); throw error; }
+      tableScanned += rows.length; tableCursor = rows[rows.length - 1]!.id;
+    }
+    return { scanned: tableScanned, changed: tableChanged };
+  }
   const appointmentMigration = migratePhoneTable("appointments");
   const waitlistMigration = migratePhoneTable("waitlist");
+  const sessionMigration = migrateSessions();
+  const transcriptMigration = migrateTranscripts();
   console.log(JSON.stringify({
     mode: apply ? "apply" : "dry-run",
     contacts: { scanned, rows_needing_migration: changed },
     appointments: { scanned: appointmentMigration.scanned, rows_needing_migration: appointmentMigration.changed },
     waitlist: { scanned: waitlistMigration.scanned, rows_needing_migration: waitlistMigration.changed },
+    sessions: { scanned: sessionMigration.scanned, rows_needing_migration: sessionMigration.changed },
+    call_transcripts: { scanned: transcriptMigration.scanned, rows_needing_migration: transcriptMigration.changed },
     batch_size: batchSize
   }));
   if (!apply) console.log("No rows were modified. Re-run with --apply --backup-confirmed only after taking and verifying a database backup.");
