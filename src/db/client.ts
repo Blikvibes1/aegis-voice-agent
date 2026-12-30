@@ -53,6 +53,16 @@ function migrate(database: DatabaseSync): void {
       ensureCol(table, "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
     }
     ensureCol("contacts", "preferred_language", "TEXT DEFAULT 'en'");
+    // Earlier releases stored only the last 10 digits, which can collide
+    // across countries. Normalize legacy rows to their complete phone digits.
+    if (tableExists("contacts") && cols("contacts").includes("phone_digits") && cols("contacts").includes("phone")) {
+      const rows = database.prepare("SELECT id, phone FROM contacts").all() as Array<{ id: string; phone: string }>;
+      const updatePhone = database.prepare("UPDATE contacts SET phone_digits = ? WHERE id = ?");
+      for (const row of rows) {
+        const fullDigits = row.phone.replace(/\D/g, "");
+        if (fullDigits) updatePhone.run(fullDigits, row.id);
+      }
+    }
     ensureCol("appointments", "location_id", "TEXT");
     ensureCol("appointments", "provider_id", "TEXT");
     ensureCol("appointments", "reminder_sent_at", "TEXT");
@@ -119,7 +129,7 @@ export function newId(prefix: string): string {
 
 export function digitsOnly(phone: string): string {
   const d = phone.replace(/\D/g, "");
-  // Prefer last 10 digits for North American numbers; keep full for shorter local codes
-  if (d.length >= 10) return d.slice(-10);
+  // Keep the complete international number. Suffix-only storage can merge
+  // unrelated contacts from different countries.
   return d;
 }
