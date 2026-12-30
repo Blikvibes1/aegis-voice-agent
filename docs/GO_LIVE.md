@@ -19,6 +19,8 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 ## 1. Environment
 
 - [ ] `NODE_ENV=production`
+- [ ] Local Ollama installed with the configured model pulled and reachable from the application host; no hosted-model API key is needed for this default path
+- [ ] If intentionally using `LLM_PROVIDER=openai-compatible`, set `LLM_API_KEY` and confirm provider pricing before enabling it
 - [ ] Strong `API_KEYS` (long random, rotate quarterly)
 - [ ] Real `OPENAI_API_KEY`
 - [ ] `PUBLIC_BASE_URL=https://your-domain` (HTTPS)
@@ -48,7 +50,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 - [ ] `npm run typecheck`
 - [ ] `npm test`
 - [ ] `npm run go-live-check` (must pass for the exact production configuration)
-- [ ] Run live model evaluation with a real provider key
+- [ ] Run live model evaluation with `EVAL_MODE=live` against the configured model endpoint; heuristic mode does not verify behavior
 - [ ] Test provider webhook signatures using real provider test requests
 - [ ] Test booking, rescheduling, cancellation and calendar failure paths in a staging environment
 - [ ] Confirm backup and restore of the persistent database volume

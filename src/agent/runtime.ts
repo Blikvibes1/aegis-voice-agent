@@ -54,7 +54,7 @@ export async function buildAgentConfig() {
   const env = getEnv();
   return {
     system,
-    model: env.OPENAI_MODEL,
+    model: env.LLM_MODEL,
     temperature: env.OPENAI_TEMPERATURE,
     maxOutputTokens: env.OPENAI_MAX_TOKENS,
     tools: toolDefinitions,
@@ -63,7 +63,13 @@ export async function buildAgentConfig() {
 }
 
 function getClient(): OpenAI {
-  return new OpenAI({ apiKey: getEnv().OPENAI_API_KEY });
+  const env = getEnv();
+  return new OpenAI({
+    apiKey: env.LLM_PROVIDER === "ollama"
+      ? "ollama"
+      : (env.LLM_API_KEY || env.OPENAI_API_KEY || ""),
+    baseURL: env.LLM_BASE_URL,
+  });
 }
 
 function toOpenAIMessages(
@@ -123,7 +129,7 @@ export async function runTurn(
 
   for (let step = 0; step < 8; step++) {
     const completion = await client.chat.completions.create({
-      model: env.OPENAI_MODEL,
+      model: env.LLM_MODEL,
       temperature: env.OPENAI_TEMPERATURE,
       max_tokens: env.OPENAI_MAX_TOKENS,
       tools: [...toolDefinitions],

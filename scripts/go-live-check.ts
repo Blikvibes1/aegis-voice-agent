@@ -19,9 +19,6 @@ function add(name: string, ok: boolean, detail: string) {
 }
 
 async function main() {
-  process.env.OPENAI_API_KEY =
-    process.env.OPENAI_API_KEY || "go-live-placeholder";
-
   let env;
   try {
     env = getEnv();
@@ -32,12 +29,18 @@ async function main() {
     return;
   }
 
-  const key = env.OPENAI_API_KEY || "";
-  const keyOk =
-    key.length > 20 &&
-    !key.includes("placeholder") &&
-    (key.startsWith("sk-") || key.startsWith("sk-proj-"));
-  add("openai_key", keyOk, keyOk ? "set" : "missing or invalid shape");
+  const llmConfigured = env.LLM_PROVIDER === "ollama"
+    ? Boolean(env.LLM_MODEL && env.LLM_BASE_URL)
+    : Boolean((env.LLM_API_KEY || env.OPENAI_API_KEY) && env.LLM_MODEL && env.LLM_BASE_URL);
+  add(
+    "llm_provider_configured",
+    llmConfigured,
+    env.LLM_PROVIDER === "ollama"
+      ? `local Ollama configured · model=${env.LLM_MODEL} · endpoint=${env.LLM_BASE_URL}; server reachability is not tested here`
+      : llmConfigured
+        ? `OpenAI-compatible endpoint configured · model=${env.LLM_MODEL}`
+        : "BLOCKED: model endpoint, model name, or provider API key is missing"
+  );
 
   add(
     "api_keys_production",
@@ -235,7 +238,7 @@ function printAndExit() {
       !c.ok &&
       [
         "env_parse",
-        "openai_key",
+        "llm_provider_configured",
         "api_keys_production",
         "public_base_url_https",
         "database",

@@ -4,7 +4,7 @@
  *
  * Modes:
  *   EVAL_MODE=heuristic  — scenario-only diagnostics; does NOT verify agent behavior
- *   EVAL_MODE=live       — full OpenAI tool loop (requires OPENAI_API_KEY)
+ *   EVAL_MODE=live       — full configured-model tool loop (requires a reachable model endpoint)
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -138,16 +138,11 @@ async function liveScore(c: EvalCase): Promise<Rubric> {
 }
 
 async function main() {
-  process.env.OPENAI_API_KEY =
-    process.env.OPENAI_API_KEY || "eval-placeholder-key";
   process.env.NODE_ENV = process.env.NODE_ENV || "test";
 
-  const mode =
-    process.env.EVAL_MODE ||
-    (process.env.OPENAI_API_KEY &&
-    process.env.OPENAI_API_KEY !== "eval-placeholder-key"
-      ? "live"
-      : "heuristic");
+  // Live model calls are opt-in so CI and local checks never incur hosted-model
+  // usage unexpectedly. The default local Ollama path has no per-token API fee.
+  const mode = process.env.EVAL_MODE || "heuristic";
 
   setDefaultTenant(process.env.TENANT_ID || "northline");
   openMemoryDb();

@@ -22,13 +22,17 @@
 
 ```bash
 cp config/env.example .env
-# Set OPENAI_API_KEY and API_KEYS
+# Install Ollama, then pull the default free local model:
+ollama pull qwen2.5:7b
+# Set a strong API_KEYS value in .env. Local Ollama needs no model API key.
 
 npm install
 npm run ci
 npm run go-live-check
 npm run dev
 ```
+
+AEGIS defaults to **local Ollama inference** (`qwen2.5:7b`) through its OpenAI-compatible chat-completions endpoint. This avoids per-token hosted-model charges; inference runs on your own machine/server and uses its CPU/RAM/GPU. Live model evaluations are opt-in with `EVAL_MODE=live` and require the configured model server to be reachable.
 
 Open:
 
@@ -54,7 +58,7 @@ See `docs/GO_LIVE.md`. This build is not currently production-certified for heal
 Before any production use, you still need:
 
 1. HTTPS host + persistent volume for SQLite  
-2. Real `OPENAI_API_KEY` + strong `API_KEYS`  
+2. Reachable local Ollama model server (or an intentionally configured OpenAI-compatible provider) + strong `API_KEYS`  
 3. One telephony provider with its webhook signing secret configured  
 4. Optional Twilio SMS, email, calendar, Stripe  
 

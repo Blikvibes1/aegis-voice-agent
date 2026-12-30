@@ -11,8 +11,14 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   HOST: z.string().default("0.0.0.0"),
 
-  OPENAI_API_KEY: z.string().min(1, "OPENAI_API_KEY is required"),
-  OPENAI_MODEL: z.string().default("gpt-4o"),
+  // Local Ollama is the zero-per-token default. It exposes an OpenAI-compatible API.
+  LLM_PROVIDER: z.enum(["ollama", "openai-compatible"]).default("ollama"),
+  LLM_MODEL: z.string().min(1).default("qwen2.5:7b"),
+  LLM_BASE_URL: z.string().url().default("http://127.0.0.1:11434/v1"),
+  LLM_API_KEY: z.string().optional(),
+  // Legacy aliases retained for existing OpenAI-compatible deployments.
+  OPENAI_API_KEY: z.string().optional(),
+  OPENAI_MODEL: z.string().optional(),
   OPENAI_MAX_TOKENS: z.coerce.number().int().positive().default(220),
   OPENAI_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.4),
 
@@ -78,6 +84,15 @@ function parseEnv(): Env {
     throw new Error(`Invalid environment configuration:\n${details}`);
   }
   const env = parsed.data;
+
+  if (env.LLM_PROVIDER === "openai-compatible" && !(env.LLM_API_KEY || env.OPENAI_API_KEY)) {
+    throw new Error("LLM_API_KEY (or legacy OPENAI_API_KEY) is required when LLM_PROVIDER=openai-compatible");
+  }
+
+  const llmUrl = new URL(env.LLM_BASE_URL);
+  if (llmUrl.username || llmUrl.password) {
+    throw new Error("LLM_BASE_URL must not contain embedded credentials");
+  }
 
   if (env.NODE_ENV === "production") {
     if (!env.API_KEYS || env.API_KEYS.trim().length === 0) {
