@@ -34,6 +34,7 @@ export async function fetchExternalBusy(
       const url = `https://graph.microsoft.com/v1.0/me/calendars/${encodeURIComponent(env.MS_CALENDAR_ID)}/calendarView?startDateTime=${encodeURIComponent(timeMin)}&endDateTime=${encodeURIComponent(timeMax)}`;
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${env.MS_GRAPH_TOKEN}` },
+        signal: AbortSignal.timeout(15_000),
       });
       if (res.ok) {
         const data = (await res.json()) as {
@@ -103,6 +104,7 @@ export async function createExternalEvent(input: {
                 ]
               : [],
           }),
+          signal: AbortSignal.timeout(15_000),
         }
       );
       if (!res.ok) {
@@ -150,6 +152,7 @@ export async function updateExternalEvent(
           end: { dateTime: input.end_iso, timeZone: "UTC" },
           ...(input.summary ? { subject: input.summary } : {}),
         }),
+        signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) {
         logger.error("ms graph update failed", { status: res.status, body: await res.text() });
@@ -174,6 +177,7 @@ export async function deleteExternalEvent(eventId: string): Promise<boolean> {
       const res = await fetch(url, {
         method: "DELETE",
         headers: { Authorization: "Bearer " + env.MS_GRAPH_TOKEN },
+        signal: AbortSignal.timeout(15_000),
       });
       if (res.status === 204 || res.status === 200 || res.status === 404) return true;
       logger.error("ms graph delete failed", { status: res.status, body: await res.text() });
@@ -203,6 +207,7 @@ export async function fetchCalendlyAvailability(
         Authorization: `Bearer ${env.CALENDLY_TOKEN}`,
         "Content-Type": "application/json",
       },
+      signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
       logger.error("calendly availability failed", { status: res.status });
