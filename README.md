@@ -7,7 +7,7 @@
 - Voice/text agent: check availability, book, reschedule, cancel and qualify (provider handoff is not implemented)
 - SQLite data layer (appointments, contacts, waitlist, intake, tickets, transcripts, FAQ)
 - Timezone-correct availability
-- Optional Google / Microsoft / Calendly calendar sync
+- Google / Microsoft Calendar sync; Calendly availability hint is read-only
 - SMS + email confirmations; YES/NO SMS replies; review requests
 - Waitlist fill on cancel
 - Multi-location + staff routing (service / language / VIP)
