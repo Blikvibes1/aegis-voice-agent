@@ -172,3 +172,15 @@ export function fieldEncryptionFromEnv(): FieldEncryption {
     )
   );
 }
+
+
+/** Optional in development; production refuses plaintext persistence. */
+export function optionalFieldEncryptionFromEnv(): FieldEncryption | null {
+  const env = getEnv();
+  const configured = Boolean(env.DATA_ENCRYPTION_KEYS || env.DATA_ENCRYPTION_ACTIVE_KEY_ID || env.DATA_LOOKUP_KEY);
+  if (!configured) {
+    if (env.NODE_ENV === "production") throw new Error("field_encryption_required_in_production");
+    return null;
+  }
+  return fieldEncryptionFromEnv();
+}
