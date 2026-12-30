@@ -120,6 +120,12 @@ async function main() {
         : "PHI mode disabled"
     );
 
+    add(
+      "intake_storage_supported",
+      false,
+      "BLOCKED: intake can contain health and insurance data, but field-level encryption and protected retention are not implemented; intake writes are disabled"
+    );
+
     const recordingRequired = Boolean(business.compliance?.recording_notice);
     add(
       "recording_consent_enforced",
