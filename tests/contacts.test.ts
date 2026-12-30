@@ -1,11 +1,16 @@
 import { strict as assert } from "node:assert";
 import { openMemoryDb, closeDb } from "../src/db/client.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
+import { getDb } from "../src/db/client.js";
+import { randomBytes } from "node:crypto";
 import * as crm from "../src/services/crm.js";
 
 process.env.OPENAI_API_KEY = "test-key";
 process.env.NODE_ENV = "test";
 process.env.TENANT_ID = "northline";
+process.env.DATA_ENCRYPTION_ACTIVE_KEY_ID = "test-k1";
+process.env.DATA_ENCRYPTION_KEYS = JSON.stringify({ "test-k1": randomBytes(32).toString("base64") });
+process.env.DATA_LOOKUP_KEY = randomBytes(32).toString("base64");
 setDefaultTenant("northline");
 openMemoryDb();
 
@@ -21,6 +26,14 @@ assert.ok(created.contact.id);
 const found = crm.findContact({ phone: "+1 (555) 111-2222" });
 assert.ok(found.contact);
 assert.equal(found.contact!.name, "Jordan Lee");
+const stored = getDb().prepare("SELECT phone, phone_digits, name, email, email_lookup, tags, fields FROM contacts WHERE id = ?").get(created.contact.id) as Record<string, string>;
+assert.match(stored.phone, /^enc:v1:test-k1:/);
+assert.match(stored.name, /^enc:v1:test-k1:/);
+assert.match(stored.email!, /^enc:v1:test-k1:/);
+assert.match(stored.tags, /^enc:v1:test-k1:/);
+assert.match(stored.fields, /^enc:v1:test-k1:/);
+assert.notEqual(stored.phone_digits, "15551112222");
+assert.notEqual(stored.email_lookup, "jordan@example.com");
 const foundByEmail = crm.findContact({ email: "JORDAN@example.com" });
 assert.equal(foundByEmail.contact?.id, created.contact.id);
 
