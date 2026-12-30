@@ -139,6 +139,30 @@ try {
     }
     return { scanned: tableScanned, changed: tableChanged };
   }
+  function migrateIntakeRecords() {
+    let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
+    while (true) {
+      const rows = db.prepare("SELECT id, payer_name, member_id, group_number, reason_for_visit, allergies, medications, raw_fields FROM intake_records WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; payer_name: string | null; member_id: string | null; group_number: string | null; reason_for_visit: string | null; allergies: string | null; medications: string | null; raw_fields: string }>;
+      if (rows.length === 0) break;
+      if (apply) db.exec("BEGIN IMMEDIATE;");
+      try {
+        for (const row of rows) {
+          const fields = ["payer_name", "member_id", "group_number", "reason_for_visit", "allergies", "medications"] as const;
+          const values = Object.fromEntries(fields.map((field) => [field, plaintext(row[field], `intake_records.${field}:${row.id}`)])) as Record<(typeof fields)[number], string | null>;
+          const rawFieldsAad = `intake_records.raw_fields:${row.id}`;
+          const rawFieldsPlain = plaintext(row.raw_fields, rawFieldsAad)!;
+          const needsWork = fields.some((field) => row[field] !== null && !row[field]!.startsWith("enc:v1:")) || !row.raw_fields.startsWith("enc:v1:");
+          if (needsWork) tableChanged++;
+          if (apply) db.prepare("UPDATE intake_records SET payer_name = ?, member_id = ?, group_number = ?, reason_for_visit = ?, allergies = ?, medications = ?, raw_fields = ? WHERE id = ?").run(
+            ...fields.map((field) => values[field] === null ? null : encrypted(values[field]!, `intake_records.${field}:${row.id}`)),
+            encrypted(rawFieldsPlain, rawFieldsAad), row.id);
+        }
+        if (apply) db.exec("COMMIT;");
+      } catch (error) { if (apply) db.exec("ROLLBACK;"); throw error; }
+      tableScanned += rows.length; tableCursor = rows[rows.length - 1]!.id;
+    }
+    return { scanned: tableScanned, changed: tableChanged };
+  }
   function migrateSessions() {
     let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
     while (true) {
@@ -191,6 +215,7 @@ try {
   }
   const appointmentMigration = migratePhoneTable("appointments");
   const waitlistMigration = migratePhoneTable("waitlist");
+  const intakeMigration = migrateIntakeRecords();
   const sessionMigration = migrateSessions();
   const transcriptMigration = migrateTranscripts();
   console.log(JSON.stringify({
@@ -198,6 +223,7 @@ try {
     contacts: { scanned, rows_needing_migration: changed },
     appointments: { scanned: appointmentMigration.scanned, rows_needing_migration: appointmentMigration.changed },
     waitlist: { scanned: waitlistMigration.scanned, rows_needing_migration: waitlistMigration.changed },
+    intake_records: { scanned: intakeMigration.scanned, rows_needing_migration: intakeMigration.changed },
     sessions: { scanned: sessionMigration.scanned, rows_needing_migration: sessionMigration.changed },
     call_transcripts: { scanned: transcriptMigration.scanned, rows_needing_migration: transcriptMigration.changed },
     batch_size: batchSize
