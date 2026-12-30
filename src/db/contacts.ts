@@ -58,7 +58,7 @@ export function findContactByPhone(phone: string): Contact | null {
   const encryption = optionalFieldEncryptionFromEnv();
   const d = digitsOnly(phone);
   if (!d) return null;
-  const lookup = encryption ? encryption.blindIndex(d) : d;
+  const lookup = encryption ? encryption.blindIndex(`${getTenantId()}:${d}`) : d;
   const row = getDb()
     .prepare(
       "SELECT * FROM contacts WHERE tenant_id = ? AND phone_digits = ?"
@@ -71,7 +71,7 @@ export function findContactByEmail(email: string): Contact | null {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return null;
   const encryption = optionalFieldEncryptionFromEnv();
-  const lookup = encryption ? encryption.blindIndex(normalized) : normalized;
+  const lookup = encryption ? encryption.blindIndex(`${getTenantId()}:${normalized}`) : normalized;
   const row = getDb()
     .prepare("SELECT * FROM contacts WHERE tenant_id = ? AND email_lookup = ?")
     .get(getTenantId(), lookup) as ContactRow | undefined;
@@ -105,7 +105,7 @@ export function upsertContact(input: {
       : existing.fields;
     const encryption = optionalFieldEncryptionFromEnv();
     const email = input.email?.trim().toLowerCase() ?? existing.email;
-    const emailLookup = email ? (encryption ? encryption.blindIndex(email) : email) : null;
+    const emailLookup = email ? (encryption ? encryption.blindIndex(`${tenant}:${email}`) : email) : null;
     const stored = (column: string, value: string | null) => value === null ? null : encryption ? encryption.encrypt(value, aad(column, existing.id)) : value;
 
     getDb()
@@ -131,9 +131,9 @@ export function upsertContact(input: {
   const id = newId("ctc");
   const encryption = optionalFieldEncryptionFromEnv();
   const digits = digitsOnly(input.phone);
-  const phoneLookup = encryption ? encryption.blindIndex(digits) : digits;
+  const phoneLookup = encryption ? encryption.blindIndex(`${tenant}:${digits}`) : digits;
   const email = input.email?.trim().toLowerCase() ?? null;
-  const emailLookup = email ? (encryption ? encryption.blindIndex(email) : email) : null;
+  const emailLookup = email ? (encryption ? encryption.blindIndex(`${tenant}:${email}`) : email) : null;
   const stored = (column: string, value: string | null) => value === null ? null : encryption ? encryption.encrypt(value, aad(column, id)) : value;
   getDb()
     .prepare(
