@@ -34,6 +34,19 @@ export async function elevenLabsLlmProxy(c: Context) {
   ) return c.json({ error: "invalid_model_request" }, 400);
 
   const upstreamUrl = env.LLM_BASE_URL.replace(/\/+$/, "") + "/chat/completions";
+  const upstreamPayload: Record<string, unknown> = {
+    ...payload,
+    model: env.LLM_MODEL,
+    stream: true,
+    max_tokens: env.OPENAI_MAX_TOKENS,
+    max_completion_tokens: env.OPENAI_MAX_TOKENS,
+  };
+  delete upstreamPayload.elevenlabs_extra_body;
+  if (typeof upstreamPayload.user_id === "string") {
+    upstreamPayload.user = upstreamPayload.user_id;
+    delete upstreamPayload.user_id;
+  }
+
   let upstream: Response;
   try {
     upstream = await fetch(upstreamUrl, {
@@ -43,13 +56,7 @@ export async function elevenLabsLlmProxy(c: Context) {
         "Accept": "text/event-stream",
         "Authorization": "Bearer ollama",
       },
-      body: JSON.stringify({
-        ...payload,
-        model: env.LLM_MODEL,
-        stream: true,
-        max_tokens: env.OPENAI_MAX_TOKENS,
-        max_completion_tokens: env.OPENAI_MAX_TOKENS,
-      }),
+      body: JSON.stringify(upstreamPayload),
       signal: AbortSignal.timeout(120_000),
     });
   } catch (err) {
