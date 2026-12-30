@@ -8,6 +8,7 @@ import * as routing from "../services/routing.js";
 import { saveIntake } from "../db/intake.js";
 import { searchFaq as faqSearch } from "../db/faq.js";
 import { createTicket } from "../db/tickets.js";
+import { findWaitlistById } from "../db/waitlist.js";
 import { upsertContact, findContactById } from "../db/contacts.js";
 import { findAppointmentById } from "../db/appointments.js";
 import { emitEvent } from "../services/events.js";
@@ -49,8 +50,10 @@ function hasCallerIdentity(context: ToolContext): boolean {
 }
 
 function phoneMatches(a: string, b: string): boolean {
-  const left = a.replace(/\D/g, "").slice(-10);
-  const right = b.replace(/\D/g, "").slice(-10);
+  const left = a.replace(/\D/g, "");
+  const right = b.replace(/\D/g, "");
+  // Compare the full normalized number. Last-10-digit matching can conflate
+  // different countries and is unsafe for identity authorization.
   return left.length >= 7 && right.length >= 7 && left === right;
 }
 
@@ -177,10 +180,18 @@ export async function handleTool(
       }
       case "leave_waitlist": {
         const a = leaveWaitlist.parse(args);
+        if (!context.trusted && !hasCallerIdentity(context)) {
+          return { ok: false, error: "caller_identity_unverified" };
+        }
+        const entry = findWaitlistById(a.waitlist_id);
+        if (!entry || (!context.trusted && !phoneMatches(entry.contact_phone, context.callerPhone!))) {
+          return { ok: false, error: "not_found" };
+        }
         return waitlist.leaveWaitlist(a.waitlist_id);
       }
       case "list_waitlist": {
         const a = listWaitlist.parse(args ?? {});
+        if (!context.trusted) return { ok: false, error: "forbidden" };
         return waitlist.listWaitlist(a.service_id);
       }
       case "capture_intake": {
@@ -213,7 +224,17 @@ export async function handleTool(
       }
       case "create_ticket": {
         const a = createTicketSchema.parse(args);
-        const ticket = createTicket(a);
+        if (!context.trusted && !hasCallerIdentity(context)) {
+          return { ok: false, error: "caller_identity_unverified" };
+        }
+        if (!context.trusted && a.contact_id && !canAccessContact(a.contact_id, context)) {
+          return { ok: false, error: "not_found" };
+        }
+        const ticket = createTicket(context.trusted ? a : {
+          ...a,
+          contact_phone: context.callerPhone,
+          contact_id: a.contact_id,
+        });
         await emitEvent("ticket.created", { ticket_id: ticket.id });
         audit("ticket.created", { ticket_id: ticket.id });
         return { ok: true, ticket };
