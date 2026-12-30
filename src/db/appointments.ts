@@ -46,8 +46,6 @@ function mapRow(r: ApptRow): Appointment {
     notes: read("notes", r.notes),
     deposit_url: read("deposit_url", r.deposit_url),
     contact_id: r.contact_id ?? null,
-    contact_email: r.contact_email ?? null,
-    notes: r.notes ?? null,
     reminder_sent_at: r.reminder_sent_at ?? null,
     external_event_id: r.external_event_id ?? null,
     location_id: r.location_id ?? null,
@@ -56,7 +54,6 @@ function mapRow(r: ApptRow): Appointment {
     confirmed_at: r.confirmed_at ?? null,
     review_sent_at: r.review_sent_at ?? null,
     deposit_status: r.deposit_status ?? null,
-    deposit_url: r.deposit_url ?? null,
   };
 }
 
