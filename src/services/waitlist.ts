@@ -76,8 +76,10 @@ export async function offerOpenSlot(params: {
 export function claimWaitlist(waitlist_id: string) {
   const entry = findWaitlistById(waitlist_id);
   if (!entry) return { ok: false as const, error: "not_found" };
-  markWaitlistBooked(waitlist_id);
-  return { ok: true as const, entry };
+  if (!markWaitlistBooked(waitlist_id)) {
+    return { ok: false as const, error: "offer_not_claimable" };
+  }
+  return { ok: true as const, entry: findWaitlistById(waitlist_id)! };
 }
 
 export function listWaitlist(service_id?: string) {
