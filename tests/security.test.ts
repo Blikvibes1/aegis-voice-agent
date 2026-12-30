@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { createHmac } from "node:crypto";
 import { openMemoryDb, closeDb } from "../src/db/client.js";
+import { createAppointment, findLatestBookedByPhone } from "../src/db/appointments.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import { resetEnvCache } from "../src/config/env.js";
 import { verifyTwilioSignature } from "../src/webhooks/twilio-voice.js";
@@ -100,6 +101,32 @@ assert.equal(
   "a booked waitlist entry cannot be canceled as though it were still waiting"
 );
 
+const countryCollision = addToWaitlist({
+  contact_name: "Country Collision",
+  contact_phone: "+15559876543",
+  service_id: "new_patient",
+});
+assert.equal(markWaitlistOffered(countryCollision.id), true);
+assert.equal(
+  findOfferedWaitlistByPhone("+4415559876543"),
+  null,
+  "waitlist claim lookup must not match a different country code with the same trailing digits"
+);
+
+const appointmentCollisionStart = new Date(Date.now() + 2 * 86_400_000);
+createAppointment({
+  service_id: "new_patient",
+  start_iso: appointmentCollisionStart.toISOString(),
+  end_iso: new Date(appointmentCollisionStart.getTime() + 30 * 60_000).toISOString(),
+  contact_name: "Country Collision",
+  contact_phone: "+15559876543",
+});
+assert.equal(
+  findLatestBookedByPhone("+4415559876543"),
+  null,
+  "SMS appointment lookup must not match a different country code with the same trailing digits"
+);
+
 const retry = addToWaitlist({
   contact_name: "Waitlist Retry",
   contact_phone: "+15557654321",
@@ -132,6 +159,13 @@ assert.deepEqual(
   "unverified callers cannot create tickets"
 );
 assert.equal(cancelWaitlist(active.id)?.status, "canceled", "an active entry can be canceled");
+
+const ticketResult = await handleTool(
+  "create_ticket",
+  { contact_phone: "+4415559876543", subject: "Callback", body: "Please call me" },
+  { callerPhone: "+15559876543" }
+);
+assert.equal((ticketResult as { ticket: { contact_phone: string } }).ticket.contact_phone, "+15559876543", "ticket phone is bound to verified caller identity");
 
 closeDb();
 console.log("security.test.ts passed");
