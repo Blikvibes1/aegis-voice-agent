@@ -54,6 +54,7 @@ export async function tenantMiddleware(c: Context, next: Next) {
     "/admin/dashboard",
     "/app",
     "/app/",
+    "/elevenlabs/v1/chat/completions",
   ]);
   if (!resolution.ok && !tenantIndependentPaths.has(c.req.path)) {
     return c.json({ error: resolution.error }, 403);

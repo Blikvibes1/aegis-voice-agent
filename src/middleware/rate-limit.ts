@@ -1,4 +1,5 @@
 import type { Context, Next } from "hono";
+import { createHash } from "node:crypto";
 import { getEnv } from "../config/env.js";
 
 type Bucket = { count: number; resetAt: number };
@@ -6,6 +7,10 @@ type Bucket = { count: number; resetAt: number };
 const buckets = new Map<string, Bucket>();
 
 function clientKey(c: Context): string {
+  if (c.req.path === "/elevenlabs/v1/chat/completions") {
+    const token = c.req.header("authorization") || "";
+    return `elevenlabs:${createHash("sha256").update(token).digest("hex")}`;
+  }
   const auth = c.get("auth");
   if (auth?.key_id) return `key:${auth.key_id}`;
   // All unauthenticated, provider-signed webhooks share a bucket. Do not

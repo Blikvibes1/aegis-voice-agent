@@ -23,6 +23,7 @@ import { vapiWebhook } from "./webhooks/vapi.js";
 import { retellWebhook } from "./webhooks/retell.js";
 import { twilioVoiceInbound, twilioGather } from "./webhooks/twilio-voice.js";
 import { twilioSmsInbound } from "./webhooks/twilio-sms.js";
+import { elevenLabsLlmProxy } from "./webhooks/elevenlabs-llm.js";
 import { handleTool } from "./tools/handler.js";
 import { allToolDefinitions as toolDefinitions } from "./tools/schemas.js";
 import { requireApiKey } from "./middleware/auth.js";
@@ -60,8 +61,9 @@ async function requireAdminForMutation(c: Context, next: Next) {
 }
 
 async function limitBody(c: Context, next: Next) {
+  const maxBody = c.req.path === "/elevenlabs/v1/chat/completions" ? 1_048_576 : MAX_BODY;
   const len = Number(c.req.header("content-length") || 0);
-  if (Number.isFinite(len) && len > MAX_BODY) {
+  if (Number.isFinite(len) && len > maxBody) {
     return c.json({ error: "payload_too_large" }, 413);
   }
 
@@ -76,7 +78,7 @@ async function limitBody(c: Context, next: Next) {
           const part = await reader.read();
           if (part.done) break;
           size += part.value.byteLength;
-          if (size > MAX_BODY) {
+          if (size > maxBody) {
             await reader.cancel();
             return c.json({ error: "payload_too_large" }, 413);
           }
@@ -308,6 +310,7 @@ export function createApp() {
   app.post("/webhook/twilio/voice", twilioVoiceInbound);
   app.post("/webhook/twilio/gather", twilioGather);
   app.post("/webhook/twilio/sms", twilioSmsInbound);
+  app.post("/elevenlabs/v1/chat/completions", elevenLabsLlmProxy);
 
   app.post("/tools/:name", async (c) => {
     const name = c.req.param("name");

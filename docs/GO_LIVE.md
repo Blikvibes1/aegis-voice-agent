@@ -20,6 +20,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 
 - [ ] `NODE_ENV=production`
 - [ ] Local Ollama installed with the configured model pulled and reachable from the application host; no hosted-model API key is needed for this default path
+- [ ] For ElevenLabs, configure ELEVENLABS_LLM_API_KEY (32+ random characters) and ELEVENLABS_AGENT_ID; configure the agent Custom LLM URL as https://YOUR_HOST/elevenlabs/v1/chat/completions and store the same secret in ElevenLabs
 - [ ] If intentionally using `LLM_PROVIDER=openai-compatible`, set `LLM_API_KEY` and confirm provider pricing before enabling it
 - [ ] Strong `API_KEYS` (long random, rotate quarterly)
 - [ ] Real `OPENAI_API_KEY`
@@ -37,7 +38,9 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 
 ## 3. Integrations
 
-- [ ] **Telephony**: Vapi, Retell or Twilio Voice webhook pointed at HTTPS; verify provider signatures end-to-end
+- [ ] **Voice platform**: configure ElevenLabs Agents with the AEGIS custom-LLM gateway and a supported phone/SIP integration; test inbound calls end-to-end
+- [ ] **Transfer**: configure ElevenLabs native transfer_to_number rules for approved staff destinations and complete a real transfer test before setting ELEVENLABS_TRANSFER_CONFIGURED=true
+- [ ] Legacy Vapi, Retell or Twilio webhooks must still have their provider signature secrets configured when used
 - [ ] **SMS**: Twilio from a verified number; review opt-in/opt-out and applicable consent requirements
 - [ ] **Email**: `EMAIL_FROM` + Resend or Postmark
 - [ ] **Google Calendar**: calendar shared to service account; test create/update/delete and failure handling

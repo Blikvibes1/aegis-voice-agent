@@ -120,11 +120,16 @@ async function main() {
     );
 
     const transferTargets = (business.staff ?? []).filter((member) => member.transferable).length;
+    const elevenLabsTransferReady = Boolean(
+      env.ELEVENLABS_AGENT_ID && env.ELEVENLABS_LLM_API_KEY && env.ELEVENLABS_TRANSFER_CONFIGURED
+    );
     add(
       "call_transfer_supported",
-      transferTargets === 0,
+      transferTargets === 0 || elevenLabsTransferReady,
       transferTargets
-        ? `BLOCKED: ${transferTargets} staff transfer target(s) are configured, but provider handoff is not implemented`
+        ? elevenLabsTransferReady
+          ? "ElevenLabs native transfer is declared configured; complete and retain a successful live transfer test before release"
+          : `BLOCKED: ${transferTargets} staff transfer target(s) exist; configure and test ElevenLabs native transfer, then set ELEVENLABS_TRANSFER_CONFIGURED=true`
         : "no call transfer targets configured"
     );
 
@@ -187,15 +192,26 @@ async function main() {
     true,
     googleCalendarEnabled() ? "configured" : "optional integration not configured; local calendar only"
   );
+  const elevenLabsGatewayConfigured = Boolean(env.ELEVENLABS_AGENT_ID && env.ELEVENLABS_LLM_API_KEY);
+  add(
+    "elevenlabs_llm_gateway",
+    elevenLabsGatewayConfigured,
+    elevenLabsGatewayConfigured
+      ? `ElevenLabs agent ${env.ELEVENLABS_AGENT_ID} has a dedicated authenticated custom-LLM gateway key configured`
+      : "BLOCKED: configure ELEVENLABS_AGENT_ID and a dedicated 32+ character ELEVENLABS_LLM_API_KEY"
+  );
+
   const signedWebhookProviderConfigured = Boolean(
-    env.VAPI_WEBHOOK_SECRET || env.RETELL_API_KEY || env.TWILIO_AUTH_TOKEN
+    env.VAPI_WEBHOOK_SECRET || env.RETELL_API_KEY || env.TWILIO_AUTH_TOKEN || elevenLabsGatewayConfigured
   );
   add(
     "telephony_webhook_security",
     signedWebhookProviderConfigured,
     signedWebhookProviderConfigured
-      ? "at least one provider webhook signing secret is configured"
-      : "BLOCKED: configure a Vapi, Retell, or Twilio webhook signing secret before accepting provider webhooks"
+      ? elevenLabsGatewayConfigured
+        ? "authenticated ElevenLabs custom-LLM gateway is configured; telephony/SIP connection must still be verified in ElevenLabs"
+        : "at least one provider webhook signing secret is configured"
+      : "BLOCKED: configure the ElevenLabs custom-LLM gateway or a signed Vapi, Retell, or Twilio webhook"
   );
 
   add(
@@ -244,6 +260,7 @@ function printAndExit() {
         "database",
         "legacy_intake_data_secured",
         "telephony_webhook_security",
+        "elevenlabs_llm_gateway",
         "tenants",
         "multi_tenant_provider_routing",
         "business_config",

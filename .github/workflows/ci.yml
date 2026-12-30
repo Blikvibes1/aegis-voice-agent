@@ -47,7 +47,7 @@ jobs:
             echo "Expected the unsafe sample configuration to be blocked."
             exit 1
           fi
-          for check in phi_storage_supported intake_storage_supported legacy_intake_data_secured telephony_webhook_security recording_consent_enforced required_deposit_payments payment_webhook_reconciliation voice_configured call_transfer_supported; do
+          for check in phi_storage_supported intake_storage_supported legacy_intake_data_secured telephony_webhook_security elevenlabs_llm_gateway recording_consent_enforced required_deposit_payments payment_webhook_reconciliation voice_configured call_transfer_supported; do
             if ! grep -q "$check" go-live-check.log; then
               cat go-live-check.log
               echo "Missing expected go-live blocker: $check"

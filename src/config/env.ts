@@ -16,6 +16,9 @@ const envSchema = z.object({
   LLM_MODEL: z.string().min(1).default("qwen2.5:7b"),
   LLM_BASE_URL: z.string().url().default("http://127.0.0.1:11434/v1"),
   LLM_API_KEY: z.string().optional(),
+  ELEVENLABS_LLM_API_KEY: z.string().min(32).optional(),
+  ELEVENLABS_AGENT_ID: z.string().optional(),
+  ELEVENLABS_TRANSFER_CONFIGURED: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   // Legacy aliases retained for existing OpenAI-compatible deployments.
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_MODEL: z.string().optional(),
@@ -87,6 +90,9 @@ function parseEnv(): Env {
 
   if (env.LLM_PROVIDER === "openai-compatible" && !(env.LLM_API_KEY || env.OPENAI_API_KEY)) {
     throw new Error("LLM_API_KEY (or legacy OPENAI_API_KEY) is required when LLM_PROVIDER=openai-compatible");
+  }
+  if (env.ELEVENLABS_TRANSFER_CONFIGURED && !(env.ELEVENLABS_AGENT_ID && env.ELEVENLABS_LLM_API_KEY)) {
+    throw new Error("ELEVENLABS_AGENT_ID and ELEVENLABS_LLM_API_KEY are required when ELEVENLABS_TRANSFER_CONFIGURED=true");
   }
 
   const llmUrl = new URL(env.LLM_BASE_URL);
