@@ -46,10 +46,11 @@ try {
   const applied = run(["--apply", "--backup-confirmed"]);
   assert.equal(applied.status, 0, applied.stderr || applied.stdout);
   const migrated = new DatabaseSync(databasePath);
-  const encryption = createFieldEncryption({ activeKeyId: "test", keys: { test: key }, lookupKey });
+  let encryption = createFieldEncryption({ activeKeyId: "test", keys: { test: key }, lookupKey });
+  let expectedKeyId = "test";
   const check = (table: string, column: string, id: string, aad: string) => {
     const row = migrated.prepare(`SELECT ${column} AS value FROM ${table} WHERE id = ?`).get(id) as { value: string };
-    assert.ok(row.value.startsWith("enc:v1:test:"), `${table}.${column} should be encrypted`);
+    assert.ok(row.value.startsWith(`enc:v1:${expectedKeyId}:`), `${table}.${column} should use the active encryption key`);
     return encryption.decrypt(row.value, aad);
   };
   assert.equal(check("contacts", "phone", "ctc_migration", "contacts.phone:ctc_migration"), "+15550004444");
@@ -69,6 +70,28 @@ try {
   assert.match(contactIndex.phone_digits, /^[a-f0-9]{64}$/);
   assert.match(contactIndex.email_lookup, /^[a-f0-9]{64}$/);
   assert.notEqual(contactIndex.phone_digits, "15550004444");
+  const oldPhoneIndex = contactIndex.phone_digits;
+
+  const newKey = Buffer.alloc(32, 3);
+  const newLookupKey = Buffer.alloc(32, 4);
+  env.DATA_ENCRYPTION_KEYS = JSON.stringify({ test: key.toString("base64"), test2: newKey.toString("base64") });
+  env.DATA_ENCRYPTION_ACTIVE_KEY_ID = "test2";
+  env.DATA_LOOKUP_KEY = newLookupKey.toString("base64");
+  const rotateDryRun = run(["--rotate"]);
+  assert.equal(rotateDryRun.status, 0, rotateDryRun.stderr || rotateDryRun.stdout);
+  assert.match(rotateDryRun.stdout, /"contacts":\{"scanned":1,"rows_needing_migration":1\}/);
+  const beforeRotation = migrated.prepare("SELECT phone FROM contacts WHERE id = ?").get("ctc_migration") as { phone: string };
+  assert.ok(beforeRotation.phone.startsWith("enc:v1:test:"), "rotation dry-run must not rewrite ciphertext");
+  const rotated = run(["--apply", "--backup-confirmed", "--rotate"]);
+  assert.equal(rotated.status, 0, rotated.stderr || rotated.stdout);
+  encryption = createFieldEncryption({ activeKeyId: "test2", keys: { test: key, test2: newKey }, lookupKey: newLookupKey });
+  expectedKeyId = "test2";
+  assert.equal(check("contacts", "phone", "ctc_migration", "contacts.phone:ctc_migration"), "+15550004444");
+  assert.equal(check("appointments", "notes", "apt_migration", "appointments.notes:apt_migration"), "private appointment note");
+  assert.equal(check("sessions", "messages", "sess_migration", "sessions.messages:sess_migration"), "[{\"content\":\"private session text\"}]");
+  const rotatedContactIndex = migrated.prepare("SELECT phone_digits FROM contacts WHERE id = ?").get("ctc_migration") as { phone_digits: string };
+  assert.match(rotatedContactIndex.phone_digits, /^[a-f0-9]{64}$/);
+  assert.notEqual(rotatedContactIndex.phone_digits, oldPhoneIndex, "lookup index should rotate with its independent key");
   migrated.close();
   console.log("legacy-encryption-migration.test.ts passed");
 } finally {
