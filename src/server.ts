@@ -245,7 +245,7 @@ export function createApp() {
     const session_id = parsed.data.session_id || randomUUID();
     try {
       const auth = c.get("auth");
-      const result = await runSessionTurn(session_id, message, { trusted: auth?.role === "admin" || auth?.role === "legacy" || auth?.role === "operator" });
+      const result = await runSessionTurn(session_id, message, { trusted: auth?.role === "admin" || auth?.role === "legacy" });
       return c.json({
         reply: result.assistantText,
         session_id,
@@ -275,6 +275,10 @@ export function createApp() {
     return c.json({ ok: true, session_id: sessionId });
   });
 
+  // Generic inbound calls are privileged server-to-server entry points.
+  // Operators may read operational records but cannot use this route to
+  // bypass caller-identity checks on state-changing tools.
+  app.use("/webhook/inbound", requireAdminRole);
   app.post("/webhook/inbound", inboundCall);
   app.post("/webhook/vapi", vapiWebhook);
   app.post("/webhook/retell", retellWebhook);
@@ -289,7 +293,7 @@ export function createApp() {
       return c.json({ error: "invalid_body" }, 400);
     }
     const auth = c.get("auth");
-    const result = await handleTool(name, raw, { trusted: auth?.role === "admin" || auth?.role === "legacy" || auth?.role === "operator" });
+    const result = await handleTool(name, raw, { trusted: auth?.role === "admin" || auth?.role === "legacy" });
     return c.json(result);
   });
 
