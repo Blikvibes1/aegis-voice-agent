@@ -6,6 +6,8 @@ import { startTranscript, appendTranscript, getTranscript, listTranscripts } fro
 import { upsertContact } from "../src/db/contacts.js";
 import { recordCrmEvent, listEventsForContact } from "../src/db/crm.js";
 import { audit, listAudit } from "../src/db/audit.js";
+import { recordOutboundWebhook, listOutboundWebhooks } from "../src/db/webhooks-out.js";
+import { createCampaign, enqueueCall, listCampaigns, listQueuedCalls, updateCallStatus } from "../src/db/outbound.js";
 
 process.env.NODE_ENV = "test";
 process.env.TENANT_ID = "northline";
@@ -25,6 +27,21 @@ const rawAudit = db.prepare("SELECT actor, detail FROM audit_log WHERE action = 
 assert.ok(rawAudit.actor.startsWith("enc:v1:")); assert.ok(rawAudit.detail.startsWith("enc:v1:"));
 const auditEntry = listAudit({ action: "test.private_event" })[0] as { actor: string; detail: string };
 assert.equal(auditEntry.actor, "operator@example.test"); assert.ok(auditEntry.detail.includes("sensitive audit detail"));
+const campaign = createCampaign({ name: "Private outbound campaign", script: "Call the selected customer", target_filter: { phone: "+15550003333" } });
+const rawCampaign = db.prepare("SELECT name, script, target_filter FROM outbound_campaigns WHERE id = ?").get(campaign.id) as { name: string; script: string; target_filter: string };
+assert.ok(rawCampaign.name.startsWith("enc:v1:")); assert.ok(rawCampaign.script.startsWith("enc:v1:")); assert.ok(rawCampaign.target_filter.startsWith("enc:v1:"));
+assert.equal(listCampaigns()[0]?.name, "Private outbound campaign");
+const outboundCall = enqueueCall({ campaign_id: campaign.id, contact_phone: "+15550003333", contact_name: "Outbound User" });
+const rawOutboundCall = db.prepare("SELECT contact_phone, contact_name FROM outbound_calls WHERE id = ?").get(outboundCall.id) as { contact_phone: string; contact_name: string };
+assert.ok(rawOutboundCall.contact_phone.startsWith("enc:v1:")); assert.ok(rawOutboundCall.contact_name.startsWith("enc:v1:"));
+assert.equal(listQueuedCalls()[0]?.contact_phone, "+15550003333");
+updateCallStatus(outboundCall.id, "completed", "Customer requested a callback");
+const rawCallResult = db.prepare("SELECT result FROM outbound_calls WHERE id = ?").get(outboundCall.id) as { result: string };
+assert.ok(rawCallResult.result.startsWith("enc:v1:"));
+const webhookId = recordOutboundWebhook({ event: "test.event", target_url: "https://hooks.example.test/secret", payload: { phone: "+15550003333" }, status: "delivered", delivered: true });
+const rawWebhook = db.prepare("SELECT target_url, payload FROM outbound_webhooks WHERE id = ?").get(webhookId) as { target_url: string; payload: string };
+assert.ok(rawWebhook.target_url.startsWith("enc:v1:")); assert.ok(rawWebhook.payload.startsWith("enc:v1:"));
+assert.equal(listOutboundWebhooks()[0]?.target_url, "https://hooks.example.test/secret");
 const session = saveSession("sess_encryption_test", [{ role: "user", content: "Caller +15551234567" }], { caller: "Test User" });
 assert.equal(session.messages.length, 1);
 assert.equal((session.meta as { caller: string }).caller, "Test User");
