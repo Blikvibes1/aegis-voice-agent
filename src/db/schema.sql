@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS appointments (
   contact_id TEXT,
   contact_name TEXT NOT NULL,
   contact_phone TEXT NOT NULL,
+  contact_phone_lookup TEXT,
   contact_email TEXT,
   notes TEXT,
   status TEXT NOT NULL CHECK (status IN ('booked', 'canceled', 'completed', 'no_show', 'confirmed')),
