@@ -45,11 +45,12 @@ export async function tenantMiddleware(c: Context, next: Next) {
   const allowed = listTenantIds();
   const resolution = resolveTenantContext(authenticatedTenant, allowed, envDefault);
 
-  // Public health and static HTML shells do not access tenant records.
+  // Liveness and static HTML shells do not access tenant records. Readiness
+  // does load tenant-specific business configuration and must not bypass
+  // the fail-closed rule in multi-tenant deployments.
   const tenantIndependentPaths = new Set([
     "/",
     "/health",
-    "/ready",
     "/admin/dashboard",
     "/app",
     "/app/",
