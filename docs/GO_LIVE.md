@@ -43,7 +43,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 - [ ] **Email**: `EMAIL_FROM` + Resend or Postmark
 - [ ] **Google Calendar**: calendar shared to service account; test create/update/delete and failure handling
 - [ ] **Payments**: do not require deposits until a verified payment webhook and settlement reconciliation are implemented
-- [ ] **Human handoff**: do not configure transferable staff until provider-specific handoff is implemented and tested
+- [ ] **Human handoff**: configure only approved staff destinations in ElevenLabs native transfer; retain a successful live transfer test before setting ELEVENLABS_TRANSFER_CONFIGURED=true
 
 ## 4. Verification
 
@@ -68,7 +68,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 
 - Healthcare/PHI processing without field-level encryption, protected retention and required contractual safeguards.
 - Recording consent enforcement.
-- Provider call transfer/handoff.
+- Direct AEGIS fallback transfer_call handling; ElevenLabs native transfer is supported only after configuration and a successful live test.
 - Payment settlement reconciliation.
 - Multi-tenant telephony routing.
 - Outbound campaign dispatch.
