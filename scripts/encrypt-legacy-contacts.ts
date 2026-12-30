@@ -163,6 +163,46 @@ try {
     }
     return { scanned: tableScanned, changed: tableChanged };
   }
+  function migrateCrmEvents() {
+    let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
+    while (true) {
+      const rows = db.prepare("SELECT id, outcome, summary, next_action FROM crm_events WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; outcome: string; summary: string; next_action: string | null }>;
+      if (rows.length === 0) break;
+      if (apply) db.exec("BEGIN IMMEDIATE;");
+      try {
+        for (const row of rows) {
+          const outcomeAad = `crm_events.outcome:${row.id}`; const summaryAad = `crm_events.summary:${row.id}`; const nextAad = `crm_events.next_action:${row.id}`;
+          const outcomePlain = plaintext(row.outcome, outcomeAad)!; const summaryPlain = plaintext(row.summary, summaryAad)!; const nextPlain = plaintext(row.next_action, nextAad);
+          const needsWork = !row.outcome.startsWith("enc:v1:") || !row.summary.startsWith("enc:v1:") || (row.next_action !== null && !row.next_action.startsWith("enc:v1:"));
+          if (needsWork) tableChanged++;
+          if (apply) db.prepare("UPDATE crm_events SET outcome = ?, summary = ?, next_action = ? WHERE id = ?").run(encrypted(outcomePlain, outcomeAad), encrypted(summaryPlain, summaryAad), nextPlain === null ? null : encrypted(nextPlain, nextAad), row.id);
+        }
+        if (apply) db.exec("COMMIT;");
+      } catch (error) { if (apply) db.exec("ROLLBACK;"); throw error; }
+      tableScanned += rows.length; tableCursor = rows[rows.length - 1]!.id;
+    }
+    return { scanned: tableScanned, changed: tableChanged };
+  }
+  function migrateAuditLog() {
+    let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
+    while (true) {
+      const rows = db.prepare("SELECT id, actor, detail FROM audit_log WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; actor: string | null; detail: string }>;
+      if (rows.length === 0) break;
+      if (apply) db.exec("BEGIN IMMEDIATE;");
+      try {
+        for (const row of rows) {
+          const actorAad = `audit_log.actor:${row.id}`; const detailAad = `audit_log.detail:${row.id}`;
+          const actorPlain = plaintext(row.actor, actorAad); const detailPlain = plaintext(row.detail, detailAad)!;
+          const needsWork = (row.actor !== null && !row.actor.startsWith("enc:v1:")) || !row.detail.startsWith("enc:v1:");
+          if (needsWork) tableChanged++;
+          if (apply) db.prepare("UPDATE audit_log SET actor = ?, detail = ? WHERE id = ?").run(actorPlain === null ? null : encrypted(actorPlain, actorAad), encrypted(detailPlain, detailAad), row.id);
+        }
+        if (apply) db.exec("COMMIT;");
+      } catch (error) { if (apply) db.exec("ROLLBACK;"); throw error; }
+      tableScanned += rows.length; tableCursor = rows[rows.length - 1]!.id;
+    }
+    return { scanned: tableScanned, changed: tableChanged };
+  }
   function migrateTickets() {
     let tableCursor = ""; let tableScanned = 0; let tableChanged = 0;
     while (true) {
@@ -240,6 +280,8 @@ try {
   }
   const appointmentMigration = migratePhoneTable("appointments");
   const waitlistMigration = migratePhoneTable("waitlist");
+  const crmMigration = migrateCrmEvents();
+  const auditMigration = migrateAuditLog();
   const ticketMigration = migrateTickets();
   const intakeMigration = migrateIntakeRecords();
   const sessionMigration = migrateSessions();
@@ -249,6 +291,8 @@ try {
     contacts: { scanned, rows_needing_migration: changed },
     appointments: { scanned: appointmentMigration.scanned, rows_needing_migration: appointmentMigration.changed },
     waitlist: { scanned: waitlistMigration.scanned, rows_needing_migration: waitlistMigration.changed },
+    crm_events: { scanned: crmMigration.scanned, rows_needing_migration: crmMigration.changed },
+    audit_log: { scanned: auditMigration.scanned, rows_needing_migration: auditMigration.changed },
     tickets: { scanned: ticketMigration.scanned, rows_needing_migration: ticketMigration.changed },
     intake_records: { scanned: intakeMigration.scanned, rows_needing_migration: intakeMigration.changed },
     sessions: { scanned: sessionMigration.scanned, rows_needing_migration: sessionMigration.changed },
