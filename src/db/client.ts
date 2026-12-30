@@ -7,6 +7,13 @@ import { logger } from "../lib/logger.js";
 let db: DatabaseSync | null = null;
 
 function migrate(database: DatabaseSync): void {
+  const tableExists = (table: string) =>
+    Boolean(
+      database
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(table)
+    );
+
   const cols = (table: string) =>
     (
       database.prepare(`PRAGMA table_info(${table})`).all() as Array<{
@@ -15,19 +22,37 @@ function migrate(database: DatabaseSync): void {
     ).map((c) => c.name);
 
   const ensureCol = (table: string, col: string, defSql: string) => {
-    if (!cols(table).includes(col)) {
+    // New tables are created by schema.sql; only alter legacy tables here.
+    if (tableExists(table) && !cols(table).includes(col)) {
       database.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${defSql}`);
     }
   };
 
-  // The schema is created before this migration runs. Migration failures must
-  // surface instead of being silently ignored, and the column changes must be
-  // applied atomically so a restart cannot leave a partially migrated DB.
+  // Run before schema.sql so indexes referencing newly added tenant/location
+  // columns can be created safely on databases from older application versions.
+  // A failure must surface, and all legacy-column additions must be atomic.
   database.exec("BEGIN IMMEDIATE;");
   try {
-    ensureCol("contacts", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
+    for (const table of [
+      "contacts",
+      "appointments",
+      "waitlist",
+      "intake_records",
+      "call_transcripts",
+      "tickets",
+      "faq_entries",
+      "outbound_webhooks",
+      "api_keys",
+      "crm_events",
+      "sessions",
+      "audit_log",
+      "job_runs",
+      "outbound_campaigns",
+      "outbound_calls",
+    ]) {
+      ensureCol(table, "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
+    }
     ensureCol("contacts", "preferred_language", "TEXT DEFAULT 'en'");
-    ensureCol("appointments", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
     ensureCol("appointments", "location_id", "TEXT");
     ensureCol("appointments", "provider_id", "TEXT");
     ensureCol("appointments", "reminder_sent_at", "TEXT");
@@ -37,9 +62,6 @@ function migrate(database: DatabaseSync): void {
     ensureCol("appointments", "external_event_id", "TEXT");
     ensureCol("appointments", "deposit_status", "TEXT");
     ensureCol("appointments", "deposit_url", "TEXT");
-    ensureCol("crm_events", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
-    ensureCol("sessions", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
-    ensureCol("audit_log", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
     database.exec("COMMIT;");
   } catch (err) {
     database.exec("ROLLBACK;");
@@ -59,9 +81,9 @@ export function getDb(): DatabaseSync {
   db.exec("PRAGMA busy_timeout = 5000;");
 
   const schemaPath = path.resolve(process.cwd(), "src/db/schema.sql");
+  migrate(db);
   const schema = readFileSync(schemaPath, "utf8");
   db.exec(schema);
-  migrate(db);
 
   logger.info("database ready", { path: dbPath });
   return db;
@@ -79,9 +101,9 @@ export function openMemoryDb(): DatabaseSync {
   const mem = new DatabaseSync(":memory:");
   mem.exec("PRAGMA foreign_keys = ON;");
   const schemaPath = path.resolve(process.cwd(), "src/db/schema.sql");
+  migrate(mem);
   const schema = readFileSync(schemaPath, "utf8");
   mem.exec(schema);
-  migrate(mem);
   db = mem;
   return mem;
 }
