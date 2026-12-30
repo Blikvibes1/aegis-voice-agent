@@ -70,6 +70,20 @@ async function main() {
     add("database", false, err instanceof Error ? err.message : String(err));
   }
 
+  try {
+    const row = getDb().prepare("SELECT COUNT(*) AS count FROM intake_records").get() as { count: number };
+    const storedIntakeCount = Number(row?.count ?? 0);
+    add(
+      "legacy_intake_data_secured",
+      storedIntakeCount === 0,
+      storedIntakeCount
+        ? `BLOCKED: ${storedIntakeCount} existing intake record(s) may contain plaintext sensitive data; secure migration or authorized purge is required`
+        : "no existing intake records"
+    );
+  } catch (err) {
+    add("legacy_intake_data_secured", false, err instanceof Error ? err.message : String(err));
+  }
+
   const tenants = listTenantIds();
   add("tenants", tenants.length > 0, tenants.join(", ") || "none");
   add(
@@ -225,6 +239,7 @@ function printAndExit() {
         "api_keys_production",
         "public_base_url_https",
         "database",
+        "legacy_intake_data_secured",
         "telephony_webhook_security",
         "tenants",
         "multi_tenant_provider_routing",
