@@ -47,11 +47,13 @@ try {
         const emailPlain = plaintext(row.email, `contacts.email:${row.id}`);
         const phoneDigits = phonePlain.replace(/[^0-9]/g, "");
         const emailNormalized = emailPlain?.trim().toLowerCase() ?? null;
+        const expectedPhoneLookup = encryption.blindIndex(phoneDigits);
+        const expectedEmailLookup = emailNormalized === null ? null : encryption.blindIndex(emailNormalized);
         const needsWork = !row.phone.startsWith("enc:v1:") ||
-          !/^[a-f0-9]{64}$/.test(row.phone_digits) ||
+          row.phone_digits !== expectedPhoneLookup ||
           !row.name.startsWith("enc:v1:") ||
           (row.email !== null && !row.email.startsWith("enc:v1:")) ||
-          (row.email !== null && !row.email_lookup) ||
+          row.email_lookup !== expectedEmailLookup ||
           !row.tags.startsWith("enc:v1:") ||
           !row.fields.startsWith("enc:v1:");
         if (needsWork) changed++;
