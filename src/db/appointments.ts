@@ -164,7 +164,11 @@ export function lookupByPhone(
     )
     .all(getTenantId(), `%${digits}`) as ApptRow[];
 
-  let list = rows.map(mapRow);
+  // The suffix lookup narrows candidates, but identity matching must compare
+  // the complete normalized number to avoid cross-country collisions.
+  let list = rows.map(mapRow).filter((row) =>
+    row.contact_phone.replace(/\D/g, "") === phone.replace(/\D/g, "")
+  );
   if (opts?.near_date) {
     const target = new Date(opts.near_date).getTime();
     list = list.sort(
@@ -375,15 +379,18 @@ export function listDueReviews(beforeIso: string, afterIso: string): Appointment
 export function findLatestBookedByPhone(phone: string): Appointment | null {
   const digits = phone.replace(/\D/g, "").slice(-10);
   if (digits.length < 7) return null;
-  const row = getDb()
+  const rows = getDb()
     .prepare(
       `SELECT * FROM appointments
        WHERE tenant_id = ?
          AND status IN ('booked', 'confirmed')
          AND start_iso >= ?
          AND contact_phone LIKE ?
-       ORDER BY start_iso ASC LIMIT 1`
+       ORDER BY start_iso ASC`
     )
-    .get(getTenantId(), nowIso(), `%${digits}`) as ApptRow | undefined;
-  return row ? mapRow(row) : null;
+    .all(getTenantId(), nowIso(), `%${digits}`) as ApptRow[];
+  const exact = rows.find((row) =>
+    row.contact_phone.replace(/\D/g, "") === phone.replace(/\D/g, "")
+  );
+  return exact ? mapRow(exact) : null;
 }
