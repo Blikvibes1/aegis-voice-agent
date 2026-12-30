@@ -5,7 +5,7 @@ let captured = "";
 const originalWrite = process.stdout.write;
 process.stdout.write = ((chunk: string | Uint8Array) => { captured += String(chunk); return true; }) as typeof process.stdout.write;
 try {
-  logger.info("safe event", {
+  logger.info("contact +15551234567 and private@example.test event", {
     phone: "+15551234567",
     email: "private@example.test",
     error: "field_encryption_required_in_production",
@@ -16,7 +16,9 @@ try {
 } finally {
   process.stdout.write = originalWrite;
 }
-const entry = JSON.parse(captured) as { fields?: Record<string, unknown>; phone: string; email: string; error: string; note: string; nested: Record<string, string>; items: Array<Record<string, unknown>> };
+const entry = JSON.parse(captured) as { msg: string; fields?: Record<string, unknown>; phone: string; email: string; error: string; note: string; nested: Record<string, string>; items: Array<Record<string, unknown>> };
+assert.ok(entry.msg.includes("[redacted-phone]"));
+assert.ok(entry.msg.includes("[redacted-email]"));
 assert.equal(entry.phone, "[redacted]");
 assert.equal(entry.email, "[redacted]");
 assert.equal(entry.error, "field_encryption_required_in_production", "safe machine-readable error codes should remain useful");
