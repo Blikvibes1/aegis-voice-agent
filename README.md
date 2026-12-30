@@ -4,7 +4,7 @@
 
 ## What you get
 
-- Voice/text agent: check availability, book, reschedule, cancel and qualify; ElevenLabs native call transfer is being integrated, while the AEGIS fallback handoff remains disabled
+- Text agent: check availability, book, reschedule, cancel and qualify; ElevenLabs voice tools currently cover service/availability/FAQ/location lookup and new bookings for non-healthcare tenants. Existing-record voice actions and native transfer still require verification
 - SQLite data layer (appointments, contacts, waitlist, intake, tickets, transcripts, FAQ)
 - Timezone-correct availability
 - Google / Microsoft Calendar sync; Calendly availability hint is read-only
