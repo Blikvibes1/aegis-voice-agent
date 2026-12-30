@@ -1,5 +1,6 @@
 import { getDb, nowIso, newId } from "./client.js";
 import { getTenantId } from "../lib/tenant.js";
+import { optionalFieldEncryptionFromEnv } from "../security/field-encryption.js";
 
 export type OutboundCampaign = {
   id: string;
@@ -25,6 +26,28 @@ export type OutboundCall = {
   updated_at: string;
 };
 
+type CampaignRow = OutboundCampaign;
+type OutboundCallRow = OutboundCall;
+
+function aad(table: string, column: string, id: string): string { return `${table}.${column}:${id}`; }
+
+function stored(table: string, column: string, id: string, value: string | null): string | null {
+  if (value === null) return null;
+  const encryption = optionalFieldEncryptionFromEnv();
+  return encryption ? encryption.encrypt(value, aad(table, column, id)) : value;
+}
+
+function mapCampaign(row: CampaignRow): OutboundCampaign {
+  const encryption = optionalFieldEncryptionFromEnv();
+  const read = (column: string, value: string) => encryption ? encryption.decrypt(value, aad("outbound_campaigns", column, row.id)) : value;
+  return { ...row, name: read("name", row.name), script: read("script", row.script), target_filter: read("target_filter", row.target_filter) };
+}
+
+function mapCall(row: OutboundCallRow): OutboundCall {
+  const encryption = optionalFieldEncryptionFromEnv();
+  const read = (column: string, value: string | null) => value === null ? null : encryption ? encryption.decrypt(value, aad("outbound_calls", column, row.id)) : value;
+  return { ...row, contact_phone: read("contact_phone", row.contact_phone)!, contact_name: read("contact_name", row.contact_name), result: read("result", row.result) };
+}
 export function createCampaign(input: {
   name: string;
   script: string;
@@ -41,15 +64,13 @@ export function createCampaign(input: {
     .run(
       id,
       getTenantId(),
-      input.name,
-      input.script,
-      JSON.stringify(input.target_filter ?? {}),
+      stored("outbound_campaigns", "name", id, input.name)!,
+      stored("outbound_campaigns", "script", id, input.script)!,
+      stored("outbound_campaigns", "target_filter", id, JSON.stringify(input.target_filter ?? {}))!,
       ts,
       ts
     );
-  return getDb()
-    .prepare("SELECT * FROM outbound_campaigns WHERE id = ?")
-    .get(id) as OutboundCampaign;
+  return mapCampaign(getDb().prepare("SELECT * FROM outbound_campaigns WHERE id = ?").get(id) as CampaignRow);
 }
 
 export function enqueueCall(input: {
@@ -71,31 +92,31 @@ export function enqueueCall(input: {
       getTenantId(),
       input.campaign_id,
       input.contact_id ?? null,
-      input.contact_phone,
-      input.contact_name ?? null,
+      stored("outbound_calls", "contact_phone", id, input.contact_phone)!,
+      stored("outbound_calls", "contact_name", id, input.contact_name ?? null),
       ts,
       ts
     );
-  return getDb()
-    .prepare("SELECT * FROM outbound_calls WHERE id = ?")
-    .get(id) as OutboundCall;
+  return mapCall(getDb().prepare("SELECT * FROM outbound_calls WHERE id = ?").get(id) as OutboundCallRow);
 }
 
 export function listCampaigns(): OutboundCampaign[] {
-  return getDb()
+  const rows = getDb()
     .prepare(
       `SELECT * FROM outbound_campaigns WHERE tenant_id = ? ORDER BY created_at DESC`
     )
-    .all(getTenantId()) as OutboundCampaign[];
+    .all(getTenantId()) as CampaignRow[];
+  return rows.map(mapCampaign);
 }
 
 export function listQueuedCalls(limit = 20): OutboundCall[] {
-  return getDb()
+  const rows = getDb()
     .prepare(
       `SELECT * FROM outbound_calls WHERE tenant_id = ? AND status = 'queued'
        ORDER BY created_at ASC LIMIT ?`
     )
-    .all(getTenantId(), limit) as OutboundCall[];
+    .all(getTenantId(), limit) as OutboundCallRow[];
+  return rows.map(mapCall);
 }
 
 export function updateCallStatus(
@@ -108,5 +129,5 @@ export function updateCallStatus(
       `UPDATE outbound_calls SET status = ?, result = ?, updated_at = ?
        WHERE id = ? AND tenant_id = ?`
     )
-    .run(status, result ?? null, nowIso(), id, getTenantId());
+    .run(status, stored("outbound_calls", "result", id, result ?? null), nowIso(), id, getTenantId());
 }
