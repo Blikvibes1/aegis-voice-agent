@@ -3,6 +3,9 @@ import { openMemoryDb, closeDb } from "../src/db/client.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import { saveSession, getSession } from "../src/db/sessions.js";
 import { startTranscript, appendTranscript, getTranscript, listTranscripts } from "../src/db/transcripts.js";
+import { upsertContact } from "../src/db/contacts.js";
+import { recordCrmEvent, listEventsForContact } from "../src/db/crm.js";
+import { audit, listAudit } from "../src/db/audit.js";
 
 process.env.NODE_ENV = "test";
 process.env.TENANT_ID = "northline";
@@ -12,6 +15,16 @@ process.env.DATA_LOOKUP_KEY = Buffer.alloc(32, 2).toString("base64");
 setDefaultTenant("northline");
 const db = openMemoryDb();
 
+const contact = upsertContact({ phone: "+15550002222", name: "CRM Private Contact", email: "crm@example.test" });
+const crm = recordCrmEvent({ contact_id: contact.id, outcome: "callback", summary: "Caller discussed private details", next_action: "Call back tomorrow" });
+const rawCrm = db.prepare("SELECT outcome, summary, next_action FROM crm_events WHERE id = ?").get(crm.id) as { outcome: string; summary: string; next_action: string };
+assert.ok(rawCrm.outcome.startsWith("enc:v1:")); assert.ok(rawCrm.summary.startsWith("enc:v1:")); assert.ok(rawCrm.next_action.startsWith("enc:v1:"));
+assert.equal(listEventsForContact(contact.id)[0]?.summary, "Caller discussed private details");
+audit("test.private_event", { caller_phone: "+15550002222", note: "sensitive audit detail" }, "operator@example.test");
+const rawAudit = db.prepare("SELECT actor, detail FROM audit_log WHERE action = ?").get("test.private_event") as { actor: string; detail: string };
+assert.ok(rawAudit.actor.startsWith("enc:v1:")); assert.ok(rawAudit.detail.startsWith("enc:v1:"));
+const auditEntry = listAudit({ action: "test.private_event" })[0] as { actor: string; detail: string };
+assert.equal(auditEntry.actor, "operator@example.test"); assert.ok(auditEntry.detail.includes("sensitive audit detail"));
 const session = saveSession("sess_encryption_test", [{ role: "user", content: "Caller +15551234567" }], { caller: "Test User" });
 assert.equal(session.messages.length, 1);
 assert.equal((session.meta as { caller: string }).caller, "Test User");
