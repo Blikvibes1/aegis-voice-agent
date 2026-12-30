@@ -1,5 +1,6 @@
-import { getDb, nowIso, newId } from "./client.js";
+import { getDb, nowIso, newId, digitsOnly } from "./client.js";
 import { getTenantId } from "../lib/tenant.js";
+import { optionalFieldEncryptionFromEnv } from "../security/field-encryption.js";
 
 export type AppointmentStatus = "booked" | "canceled" | "completed" | "no_show" | "confirmed";
 
@@ -28,11 +29,20 @@ export type Appointment = {
   updated_at: string;
 };
 
-type ApptRow = Appointment;
+type ApptRow = Appointment & { contact_phone_lookup?: string | null };
+
+function aad(column: string, id: string): string { return `appointments.${column}:${id}`; }
 
 function mapRow(r: ApptRow): Appointment {
+  const encryption = optionalFieldEncryptionFromEnv();
+  const read = (column: string, value: string | null) => value === null ? null : encryption ? encryption.decrypt(value, aad(column, r.id)) : value;
   return {
     ...r,
+    contact_name: read("contact_name", r.contact_name)!,
+    contact_phone: read("contact_phone", r.contact_phone)!,
+    contact_email: read("contact_email", r.contact_email),
+    notes: read("notes", r.notes),
+    deposit_url: read("deposit_url", r.deposit_url),
     contact_id: r.contact_id ?? null,
     contact_email: r.contact_email ?? null,
     notes: r.notes ?? null,
@@ -121,12 +131,16 @@ export function createAppointment(input: {
   const id = newId("apt");
   const ts = nowIso();
   const tenant = getTenantId();
+  const encryption = optionalFieldEncryptionFromEnv();
+  const phoneDigits = digitsOnly(input.contact_phone);
+  const phoneLookup = encryption ? encryption.blindIndex(phoneDigits) : phoneDigits;
+  const stored = (column: string, value: string | null) => value === null ? null : encryption ? encryption.encrypt(value, aad(column, id)) : value;
   getDb()
     .prepare(
       `INSERT INTO appointments
-       (id, tenant_id, service_id, start_iso, end_iso, contact_id, contact_name, contact_phone,
+       (id, tenant_id, service_id, start_iso, end_iso, contact_id, contact_name, contact_phone, contact_phone_lookup,
         contact_email, notes, location_id, provider_id, status, reminder_sent_at, external_event_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', NULL, NULL, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', NULL, NULL, ?, ?)`
     )
     .run(
       id,
@@ -135,10 +149,11 @@ export function createAppointment(input: {
       input.start_iso,
       input.end_iso,
       input.contact_id ?? null,
-      input.contact_name,
-      input.contact_phone,
-      input.contact_email ?? null,
-      input.notes ?? null,
+      stored("contact_name", input.contact_name)!,
+      stored("contact_phone", input.contact_phone)!,
+      phoneLookup,
+      stored("contact_email", input.contact_email ?? null),
+      stored("notes", input.notes ?? null),
       input.location_id ?? null,
       input.provider_id ?? null,
       ts,
@@ -152,23 +167,20 @@ export function lookupByPhone(
   phone: string,
   opts?: { near_date?: string }
 ): Appointment[] {
-  const digits = phone.replace(/\D/g, "").slice(-10);
+  const digits = digitsOnly(phone);
   if (digits.length < 7) return [];
+  const encryption = optionalFieldEncryptionFromEnv();
+  const lookup = encryption ? encryption.blindIndex(digits) : digits;
   const rows = getDb()
     .prepare(
       `SELECT * FROM appointments
        WHERE tenant_id = ?
          AND status IN ('booked', 'confirmed')
-         AND contact_phone LIKE ?
+         AND contact_phone_lookup = ?
        ORDER BY start_iso ASC`
     )
-    .all(getTenantId(), `%${digits}`) as ApptRow[];
-
-  // The suffix lookup narrows candidates, but identity matching must compare
-  // the complete normalized number to avoid cross-country collisions.
-  let list = rows.map(mapRow).filter((row) =>
-    row.contact_phone.replace(/\D/g, "") === phone.replace(/\D/g, "")
-  );
+    .all(getTenantId(), lookup) as ApptRow[];
+  let list = rows.map(mapRow);
   if (opts?.near_date) {
     const target = new Date(opts.near_date).getTime();
     list = list.sort(
@@ -377,20 +389,19 @@ export function listDueReviews(beforeIso: string, afterIso: string): Appointment
 }
 
 export function findLatestBookedByPhone(phone: string): Appointment | null {
-  const digits = phone.replace(/\D/g, "").slice(-10);
+  const digits = digitsOnly(phone);
   if (digits.length < 7) return null;
+  const encryption = optionalFieldEncryptionFromEnv();
+  const lookup = encryption ? encryption.blindIndex(digits) : digits;
   const rows = getDb()
     .prepare(
       `SELECT * FROM appointments
        WHERE tenant_id = ?
          AND status IN ('booked', 'confirmed')
          AND start_iso >= ?
-         AND contact_phone LIKE ?
+         AND contact_phone_lookup = ?
        ORDER BY start_iso ASC`
     )
-    .all(getTenantId(), nowIso(), `%${digits}`) as ApptRow[];
-  const exact = rows.find((row) =>
-    row.contact_phone.replace(/\D/g, "") === phone.replace(/\D/g, "")
-  );
-  return exact ? mapRow(exact) : null;
+    .all(getTenantId(), nowIso(), lookup) as ApptRow[];
+  return rows[0] ? mapRow(rows[0]) : null;
 }
