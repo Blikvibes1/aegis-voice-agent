@@ -51,7 +51,7 @@ assert.ok(again.contact.tags.includes("vip"));
 assert.ok(again.contact.tags.includes("lead"));
 
 const foreign = crm.upsertContactService({
-  phone: "+44 1555 111222",
+  phone: "+44 1555 1112222",
   name: "Different Country",
 });
 assert.notEqual(foreign.contact.id, created.contact.id, "different country codes must not merge contacts with the same trailing digits");
