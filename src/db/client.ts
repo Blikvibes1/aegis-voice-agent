@@ -60,6 +60,9 @@ function migrate(database: DatabaseSync): void {
       const rows = database.prepare("SELECT id, phone FROM contacts").all() as Array<{ id: string; phone: string }>;
       const updatePhone = database.prepare("UPDATE contacts SET phone_digits = ? WHERE id = ?");
       for (const row of rows) {
+        // Encrypted phone envelopes must never be normalized as plaintext.
+        // Doing so would destroy their HMAC blind-index lookup value.
+        if (row.phone.startsWith("enc:v1:")) continue;
         const fullDigits = row.phone.replace(/\D/g, "");
         if (fullDigits) updatePhone.run(fullDigits, row.id);
       }
