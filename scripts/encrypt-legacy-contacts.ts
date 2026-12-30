@@ -78,7 +78,73 @@ try {
     scanned += rows.length;
     cursor = rows[rows.length - 1]!.id;
   }
-  console.log(JSON.stringify({ mode: apply ? "apply" : "dry-run", scanned, rows_needing_migration: changed, batch_size: batchSize }));
+  // Migrate appointment and waitlist PII with row/column-bound associated data.
+  async function migratePhoneTable(table: "appointments" | "waitlist") {
+    let tableCursor = "";
+    let tableScanned = 0;
+    let tableChanged = 0;
+    while (true) {
+      const rows = table === "appointments"
+        ? db.prepare("SELECT id, contact_phone, contact_phone_lookup, contact_name, contact_email, notes, deposit_url FROM appointments WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; contact_phone: string; contact_phone_lookup: string | null; contact_name: string; contact_email: string | null; notes: string | null; deposit_url: string | null }>
+        : db.prepare("SELECT id, contact_phone, contact_phone_lookup, contact_name, contact_email, notes FROM waitlist WHERE id > ? ORDER BY id LIMIT ?").all(tableCursor, batchSize) as Array<{ id: string; contact_phone: string; contact_phone_lookup: string | null; contact_name: string; contact_email: string | null; notes: string | null }>;
+      if (rows.length === 0) break;
+      if (apply) db.exec("BEGIN IMMEDIATE;");
+      try {
+        for (const row of rows) {
+          const phoneAad = `${table}.contact_phone:${row.id}`;
+          const nameAad = `${table}.contact_name:${row.id}`;
+          const emailAad = `${table}.contact_email:${row.id}`;
+          const notesAad = `${table}.notes:${row.id}`;
+          const phonePlain = plaintext(row.contact_phone, phoneAad)!;
+          const namePlain = plaintext(row.contact_name, nameAad)!;
+          const emailPlain = plaintext(row.contact_email, emailAad);
+          const notesPlain = plaintext(row.notes, notesAad);
+          const phoneDigits = phonePlain.replace(/[^0-9]/g, "");
+          const expectedLookup = encryption.blindIndex(phoneDigits);
+          let depositUrlPlain: string | null = null;
+          let needsWork = !row.contact_phone.startsWith("enc:v1:") || row.contact_phone_lookup !== expectedLookup ||
+            !row.contact_name.startsWith("enc:v1:") || (row.contact_email !== null && !row.contact_email.startsWith("enc:v1:")) ||
+            (row.notes !== null && !row.notes.startsWith("enc:v1:"));
+          if (table === "appointments") {
+            const appointmentRow = row as typeof rows[number] & { deposit_url?: string | null };
+            depositUrlPlain = plaintext(appointmentRow.deposit_url ?? null, `appointments.deposit_url:${row.id}`);
+            if (appointmentRow.deposit_url != null && !appointmentRow.deposit_url.startsWith("enc:v1:")) needsWork = true;
+          }
+          if (needsWork) tableChanged++;
+          if (apply) {
+            if (table === "appointments") {
+              db.prepare("UPDATE appointments SET contact_phone = ?, contact_phone_lookup = ?, contact_name = ?, contact_email = ?, notes = ?, deposit_url = ? WHERE id = ?").run(
+                encrypted(phonePlain, phoneAad), expectedLookup, encrypted(namePlain, nameAad),
+                emailPlain === null ? null : encrypted(emailPlain, emailAad),
+                notesPlain === null ? null : encrypted(notesPlain, notesAad),
+                depositUrlPlain === null ? null : encrypted(depositUrlPlain, `appointments.deposit_url:${row.id}`), row.id);
+            } else {
+              db.prepare("UPDATE waitlist SET contact_phone = ?, contact_phone_lookup = ?, contact_name = ?, contact_email = ?, notes = ? WHERE id = ?").run(
+                encrypted(phonePlain, phoneAad), expectedLookup, encrypted(namePlain, nameAad),
+                emailPlain === null ? null : encrypted(emailPlain, emailAad),
+                notesPlain === null ? null : encrypted(notesPlain, notesAad), row.id);
+            }
+          }
+        }
+        if (apply) db.exec("COMMIT;");
+      } catch (error) {
+        if (apply) db.exec("ROLLBACK;");
+        throw error;
+      }
+      tableScanned += rows.length;
+      tableCursor = rows[rows.length - 1]!.id;
+    }
+    return { scanned: tableScanned, changed: tableChanged };
+  }
+  const appointmentMigration = await migratePhoneTable("appointments");
+  const waitlistMigration = await migratePhoneTable("waitlist");
+  console.log(JSON.stringify({
+    mode: apply ? "apply" : "dry-run",
+    contacts: { scanned, rows_needing_migration: changed },
+    appointments: { scanned: appointmentMigration.scanned, rows_needing_migration: appointmentMigration.changed },
+    waitlist: { scanned: waitlistMigration.scanned, rows_needing_migration: waitlistMigration.changed },
+    batch_size: batchSize
+  }));
   if (!apply) console.log("No rows were modified. Re-run with --apply --backup-confirmed only after taking and verifying a database backup.");
 } finally {
   closeDb();
