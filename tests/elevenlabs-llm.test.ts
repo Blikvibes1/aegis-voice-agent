@@ -20,7 +20,7 @@ let forwardedBody: Record<string, unknown> | undefined;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   forwardedUrl = String(input);
   forwardedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
-  return new Response('data: {"choices":[]}\n\\n', {
+  return new Response('data: {"choices":[]}\n\n', {
     status: 200,
     headers: { "Content-Type": "text/event-stream" },
   });
@@ -57,7 +57,7 @@ try {
   assert.equal(forwardedBody?.stream, true, "ElevenLabs custom LLM responses must stream as SSE");
   assert.equal(forwardedBody?.max_tokens, 220, "the gateway must enforce the configured output-token ceiling");
   assert.equal(forwardedBody?.max_completion_tokens, 220, "the alternate output-token field must also be bounded");
-  assert.equal(await accepted.text(), 'data: {"choices":[]}\\n\\n');
+  assert.equal(await accepted.text(), 'data: {"choices":[]}\n\n');
 } finally {
   globalThis.fetch = originalFetch;
   for (const [key, value] of originalEnv) {

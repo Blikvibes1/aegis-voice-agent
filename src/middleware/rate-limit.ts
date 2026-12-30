@@ -8,7 +8,7 @@ const buckets = new Map<string, Bucket>();
 
 function clientKey(c: Context, elevenLabsKey: string | undefined): string {
   if (c.req.path === "/elevenlabs/v1/chat/completions") {
-    const token = (c.req.header("authorization") || "").replace(/^Bearer\\s+/i, "");
+    const token = (c.req.header("authorization") || "").replace(/^Bearer\s+/i, "");
     if (elevenLabsKey && token) {
       const providedHash = createHash("sha256").update(token).digest();
       const expectedHash = createHash("sha256").update(elevenLabsKey).digest();
