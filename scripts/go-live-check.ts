@@ -72,6 +72,13 @@ async function main() {
 
   const tenants = listTenantIds();
   add("tenants", tenants.length > 0, tenants.join(", ") || "none");
+  add(
+    "multi_tenant_provider_routing",
+    tenants.length <= 1,
+    tenants.length > 1
+      ? `BLOCKED: ${tenants.length} tenants are configured, but provider webhook-to-tenant routing is not implemented; unbound webhooks are rejected safely`
+      : "single-tenant routing does not require provider tenant mapping"
+  );
 
   let business: ReturnType<typeof loadBusiness> | undefined;
   try {
@@ -198,6 +205,8 @@ function printAndExit() {
         "api_keys_production",
         "public_base_url_https",
         "database",
+        "tenants",
+        "multi_tenant_provider_routing",
         "business_config",
         "business_hours",
         "voice_configured",
