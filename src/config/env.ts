@@ -62,6 +62,9 @@ const envSchema = z.object({
   OUTBOUND_WEBHOOK_SECRET: z.string().optional(),
 
   ENCRYPTION_KEY: z.string().optional(),
+  DATA_ENCRYPTION_KEYS: z.string().optional(),
+  DATA_ENCRYPTION_ACTIVE_KEY_ID: z.string().optional(),
+  DATA_LOOKUP_KEY: z.string().optional(),
   BA_CONTACT_EMAIL: z.string().optional(),
   AUDIT_RETENTION_DAYS: z.coerce.number().int().positive().default(365),
   TRANSCRIPT_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
