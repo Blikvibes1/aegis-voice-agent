@@ -132,13 +132,13 @@ export function resetWaitlistOffer(id: string): void {
 }
 
 export function markWaitlistBooked(id: string): boolean {
-  getDb()
+  const result = getDb()
     .prepare(
       `UPDATE waitlist SET status = 'booked', updated_at = ?
        WHERE id = ? AND tenant_id = ? AND status = 'offered'`
     )
     .run(nowIso(), id, getTenantId());
-  return Number((getDb().prepare("SELECT changes() AS n").get() as { n: number }).n) > 0;
+  return Number(result.changes) > 0;
 }
 
 export function cancelWaitlist(id: string): WaitlistEntry | null {
