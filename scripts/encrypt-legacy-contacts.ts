@@ -158,7 +158,7 @@ try {
           const values = Object.fromEntries(fields.map((field) => [field, plaintext(row[field], `intake_records.${field}:${row.id}`)])) as Record<(typeof fields)[number], string | null>;
           const rawFieldsAad = `intake_records.raw_fields:${row.id}`;
           const rawFieldsPlain = plaintext(row.raw_fields, rawFieldsAad)!;
-          const needsWork = fields.some((field) => row[field] !== null && !row[field]!.startsWith("enc:v1:")) || needsMigration(row.raw_fields);
+          const needsWork = fields.some((field) => needsMigration(row[field])) || needsMigration(row.raw_fields);
           if (needsWork) tableChanged++;
           if (apply) db.prepare("UPDATE intake_records SET payer_name = ?, member_id = ?, group_number = ?, reason_for_visit = ?, allergies = ?, medications = ?, raw_fields = ? WHERE id = ?").run(
             ...fields.map((field) => values[field] === null ? null : encrypted(values[field]!, `intake_records.${field}:${row.id}`)),
