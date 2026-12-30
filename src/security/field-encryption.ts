@@ -43,6 +43,7 @@ function validateConfig(config: FieldEncryptionConfig): void {
 }
 
 export function createFieldEncryption(config: FieldEncryptionConfig): FieldEncryption {
+  validateConfig(config);
   const copiedKeys = Object.create(null) as Record<string, Buffer>;
   for (const [keyId, key] of Object.entries(config.keys)) copiedKeys[keyId] = Buffer.from(key);
   const safeConfig: FieldEncryptionConfig = {
