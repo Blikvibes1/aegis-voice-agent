@@ -52,9 +52,14 @@ export type BusinessConfig = {
 const cache = new Map<string, BusinessConfig>();
 
 function tenantConfigPath(tenantId: string): string {
+  if (!/^[a-zA-Z0-9_-]+$/.test(tenantId)) {
+    throw new Error("Invalid tenant identifier");
+  }
   const tenantsDir = resolvePath("./config/tenants");
-  const candidate = path.join(tenantsDir, `${tenantId}.yaml`);
-  if (existsSync(candidate)) return candidate;
+  const yamlCandidate = path.join(tenantsDir, `${tenantId}.yaml`);
+  if (existsSync(yamlCandidate)) return yamlCandidate;
+  const ymlCandidate = path.join(tenantsDir, `${tenantId}.yml`);
+  if (existsSync(ymlCandidate)) return ymlCandidate;
   // Fallback to legacy single-file config
   return resolvePath(getEnv().BUSINESS_CONFIG_PATH);
 }
