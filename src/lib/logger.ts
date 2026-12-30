@@ -32,28 +32,35 @@ function emit(level: Level, msg: string, fields?: Record<string, unknown>): void
   }
 }
 
-/** Strip obvious secrets from log fields */
+const SENSITIVE_LOG_KEY = /(password|secret|api[_-]?key|token|authorization|phone|email|name|address|patient|member|allerg|medicat|diagnos|health|symptom|payer|insurance|group_number|transcript|recording|payload|body|subject|message|notes|raw_fields|detail|caller|from_number|to_number|actor|summary|outcome|prompt|query|input|stack)/i;
+const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi;
+const PHONE_PATTERN = /\\+?\\d[\\d\\s().-]{7,}\\d/g;
+
+function sanitizeValue(key: string, value: unknown, depth = 0): unknown {
+  if (SENSITIVE_LOG_KEY.test(key)) {
+    if (key.toLowerCase() === "error" && typeof value === "string" && /^[a-z0-9_:-]{1,120}$/i.test(value)) return value;
+    return "[redacted]";
+  }
+  if (depth >= 6) return "[truncated]";
+  if (typeof value === "string") {
+    const masked = value.replace(EMAIL_PATTERN, "[redacted-email]").replace(PHONE_PATTERN, "[redacted-phone]");
+    return masked.length > 2000 ? masked.slice(0, 2000) + "…" : masked;
+  }
+  if (Array.isArray(value)) return value.map((item) => sanitizeValue("", item, depth + 1));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+      out[childKey] = sanitizeValue(childKey, childValue, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Redact secrets and customer/health data recursively before emitting logs. */
 function sanitize(fields?: Record<string, unknown>): Record<string, unknown> | undefined {
   if (!fields) return undefined;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(fields)) {
-    const key = k.toLowerCase();
-    if (
-      key.includes("password") ||
-      key.includes("secret") ||
-      key.includes("api_key") ||
-      key.includes("apikey") ||
-      key.includes("token") ||
-      key.includes("authorization")
-    ) {
-      out[k] = "[redacted]";
-    } else if (typeof v === "string" && v.length > 2000) {
-      out[k] = v.slice(0, 2000) + "…";
-    } else {
-      out[k] = v;
-    }
-  }
-  return out;
+  return sanitizeValue("", fields) as Record<string, unknown>;
 }
 
 export const logger = {
