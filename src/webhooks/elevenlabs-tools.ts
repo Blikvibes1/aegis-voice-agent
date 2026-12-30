@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { Context } from "hono";
 import { getEnv } from "../config/env.js";
 import { handleTool } from "../tools/handler.js";
+import { loadBusiness } from "../services/business.js";
 
 const ALLOWED_TOOLS = new Set([
   "list_services",
@@ -83,6 +84,13 @@ export async function elevenLabsToolProxy(c: Context) {
   delete body.caller_phone;
 
   if (name === "book_appointment") {
+    const business = loadBusiness();
+    const healthcareVertical = /health|clinic|medical|dental|therapy|physio|hospital|doctor/i.test(
+      business.business.vertical || ""
+    );
+    if (Boolean(business.compliance?.phi) || healthcareVertical) {
+      return c.json({ ok: false, error: "phi_storage_not_supported" }, 200);
+    }
     if (!callerPhone || callerPhone.replace(/\D/g, "").length < 7) {
       return c.json({ ok: false, error: "caller_identity_unverified" }, 200);
     }

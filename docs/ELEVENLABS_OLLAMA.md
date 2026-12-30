@@ -40,7 +40,7 @@ Configure each webhook tool with POST, a JSON body, and Authorization: Bearer EL
 - list_locations: no body parameters.
 - book_appointment: service_id, start_iso, contact.name, contact.returning; optional contact.email, notes, location_id and provider_id. Also bind caller_phone to the ElevenLabs system variable system__caller_id. The server replaces contact.phone with this platform-provided caller number.
 
-Existing appointment lookup, rescheduling, cancellation, contact enumeration, waitlist enumeration, intake and CRM mutation are intentionally not exposed to ElevenLabs yet. Caller ID alone is not treated as proof of identity for accessing existing records. The business-tool gateway is single-tenant only until provider-to-tenant routing is implemented; multi-tenant requests fail closed.
+Existing appointment lookup, rescheduling, cancellation, contact enumeration, waitlist enumeration, intake and CRM mutation are intentionally not exposed to ElevenLabs yet. New appointment booking is also blocked for healthcare/PHI-configured tenants until field-level encryption and protected retention are implemented. Caller ID alone is not treated as proof of identity for accessing existing records. The business-tool gateway is single-tenant only until provider-to-tenant routing is implemented; multi-tenant requests fail closed.
 
 ## Security and limitations
 

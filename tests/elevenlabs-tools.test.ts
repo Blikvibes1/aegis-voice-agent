@@ -3,12 +3,13 @@ import { Hono } from "hono";
 import { resetEnvCache } from "../src/config/env.js";
 import { elevenLabsToolProxy } from "../src/webhooks/elevenlabs-tools.js";
 
-const keys = ["NODE_ENV", "ELEVENLABS_TOOLS_API_KEY"];
+const keys = ["NODE_ENV", "ELEVENLABS_TOOLS_API_KEY", "TENANT_ID"];
 const originalEnv = new Map(keys.map((key) => [key, process.env[key]]));
 const secret = "test-elevenlabs-tools-secret-0123456789";
 for (const key of keys) delete process.env[key];
 process.env.NODE_ENV = "test";
 process.env.ELEVENLABS_TOOLS_API_KEY = secret;
+process.env.TENANT_ID = "northline";
 resetEnvCache();
 
 try {
@@ -36,7 +37,7 @@ try {
     body: JSON.stringify(body),
   });
   assert.equal(unverified.status, 200);
-  assert.deepEqual(await unverified.json(), { ok: false, error: "caller_identity_unverified" });
+  assert.deepEqual(await unverified.json(), { ok: false, error: "phi_storage_not_supported" });
 } finally {
   for (const [key, value] of originalEnv) {
     if (value === undefined) delete process.env[key];
