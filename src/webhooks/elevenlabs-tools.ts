@@ -11,6 +11,51 @@ const ALLOWED_TOOLS = new Set([
   "book_appointment",
 ]);
 
+const SAFE_TOOL_ERRORS = new Set([
+  "caller_identity_unverified",
+  "unknown_service",
+  "invalid_start",
+  "start_in_past",
+  "deposit_verification_not_supported",
+  "location_required",
+  "unknown_location",
+  "unknown_provider",
+  "provider_unavailable",
+  "outside_business_hours",
+  "slot_taken",
+  "calendar_unavailable",
+  "calendar_sync_failed",
+  "invalid_arguments",
+]);
+
+function sanitizeToolResult(name: string, result: unknown): unknown {
+  if (!result || typeof result !== "object") return { ok: false, error: "request_failed" };
+  const value = result as Record<string, unknown>;
+  if (value.ok === false) {
+    const error = typeof value.error === "string" && SAFE_TOOL_ERRORS.has(value.error)
+      ? value.error
+      : "request_failed";
+    return { ok: false, error };
+  }
+  if (name === "book_appointment" && value.ok === true && value.appointment && typeof value.appointment === "object") {
+    const appointment = value.appointment as Record<string, unknown>;
+    return {
+      ok: true,
+      appointment: {
+        id: appointment.id,
+        service_id: appointment.service_id,
+        start_iso: appointment.start_iso,
+        end_iso: appointment.end_iso,
+        status: appointment.status,
+        location_id: appointment.location_id,
+        provider_id: appointment.provider_id,
+        contact_name: appointment.contact_name,
+      },
+    };
+  }
+  return result;
+}
+
 function secretMatches(provided: string, expected: string): boolean {
   const a = Buffer.from(provided, "utf8");
   const b = Buffer.from(expected, "utf8");
@@ -49,5 +94,5 @@ export async function elevenLabsToolProxy(c: Context) {
   }
 
   const result = await handleTool(name, body, { callerPhone });
-  return c.json(result);
+  return c.json(sanitizeToolResult(name, result));
 }
