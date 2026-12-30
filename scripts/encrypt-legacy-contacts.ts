@@ -45,7 +45,7 @@ try {
       for (const row of rows) {
         const phonePlain = plaintext(row.phone, `contacts.phone:${row.id}`)!;
         const emailPlain = plaintext(row.email, `contacts.email:${row.id}`);
-        const phoneDigits = phonePlain.replace(/\\D/g, "");
+        const phoneDigits = phonePlain.replace(/[^0-9]/g, "");
         const emailNormalized = emailPlain?.trim().toLowerCase() ?? null;
         const needsWork = !row.phone.startsWith("enc:v1:") ||
           !/^[a-f0-9]{64}$/.test(row.phone_digits) ||
