@@ -123,43 +123,55 @@ export function createAppointment(input: {
   location_id?: string;
   provider_id?: string;
 }): Appointment {
-  if (hasConflict(input.start_iso, input.end_iso, undefined, input)) {
-    throw new ConflictError("slot_taken");
+  const database = getDb();
+  // Serialize the conflict check and insert across processes. Without an
+  // immediate write lock, two callers can both observe a free slot and book it.
+  database.exec("BEGIN IMMEDIATE;");
+  try {
+    if (hasConflict(input.start_iso, input.end_iso, undefined, input)) {
+      throw new ConflictError("slot_taken");
+    }
+
+    const id = newId("apt");
+    const ts = nowIso();
+    const tenant = getTenantId();
+    const encryption = optionalFieldEncryptionFromEnv();
+    const phoneDigits = digitsOnly(input.contact_phone);
+    const phoneLookup = encryption ? encryption.blindIndex(`${tenant}:${phoneDigits}`) : phoneDigits;
+    const stored = (column: string, value: string | null) => value === null ? null : encryption ? encryption.encrypt(value, aad(column, id)) : value;
+    database
+      .prepare(
+        `INSERT INTO appointments
+         (id, tenant_id, service_id, start_iso, end_iso, contact_id, contact_name, contact_phone, contact_phone_lookup,
+          contact_email, notes, location_id, provider_id, status, reminder_sent_at, external_event_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', NULL, NULL, ?, ?)`
+      )
+      .run(
+        id,
+        tenant,
+        input.service_id,
+        input.start_iso,
+        input.end_iso,
+        input.contact_id ?? null,
+        stored("contact_name", input.contact_name)!,
+        stored("contact_phone", input.contact_phone)!,
+        phoneLookup,
+        stored("contact_email", input.contact_email ?? null),
+        stored("notes", input.notes ?? null),
+        input.location_id ?? null,
+        input.provider_id ?? null,
+        ts,
+        ts
+      );
+
+    const created = findAppointmentById(id);
+    if (!created) throw new Error("appointment_insert_not_visible");
+    database.exec("COMMIT;");
+    return created;
+  } catch (err) {
+    database.exec("ROLLBACK;");
+    throw err;
   }
-
-  const id = newId("apt");
-  const ts = nowIso();
-  const tenant = getTenantId();
-  const encryption = optionalFieldEncryptionFromEnv();
-  const phoneDigits = digitsOnly(input.contact_phone);
-  const phoneLookup = encryption ? encryption.blindIndex(`${tenant}:${phoneDigits}`) : phoneDigits;
-  const stored = (column: string, value: string | null) => value === null ? null : encryption ? encryption.encrypt(value, aad(column, id)) : value;
-  getDb()
-    .prepare(
-      `INSERT INTO appointments
-       (id, tenant_id, service_id, start_iso, end_iso, contact_id, contact_name, contact_phone, contact_phone_lookup,
-        contact_email, notes, location_id, provider_id, status, reminder_sent_at, external_event_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', NULL, NULL, ?, ?)`
-    )
-    .run(
-      id,
-      tenant,
-      input.service_id,
-      input.start_iso,
-      input.end_iso,
-      input.contact_id ?? null,
-      stored("contact_name", input.contact_name)!,
-      stored("contact_phone", input.contact_phone)!,
-      phoneLookup,
-      stored("contact_email", input.contact_email ?? null),
-      stored("notes", input.notes ?? null),
-      input.location_id ?? null,
-      input.provider_id ?? null,
-      ts,
-      ts
-    );
-
-  return findAppointmentById(id)!;
 }
 
 export function lookupByPhone(
@@ -196,22 +208,33 @@ export function reschedule(
   newStartIso: string,
   newEndIso: string
 ): Appointment {
-  const appt = findAppointmentById(appointmentId);
-  if (!appt || !["booked", "confirmed"].includes(appt.status)) {
-    throw new NotFoundError("appointment_not_found");
+  const database = getDb();
+  database.exec("BEGIN IMMEDIATE;");
+  try {
+    const appt = findAppointmentById(appointmentId);
+    if (!appt || !["booked", "confirmed"].includes(appt.status)) {
+      throw new NotFoundError("appointment_not_found");
+    }
+    if (hasConflict(newStartIso, newEndIso, appointmentId, { location_id: appt.location_id ?? undefined, provider_id: appt.provider_id ?? undefined })) {
+      throw new ConflictError("slot_taken");
+    }
+    const ts = nowIso();
+    const update = database
+      .prepare(
+        `UPDATE appointments
+         SET start_iso = ?, end_iso = ?, reminder_sent_at = NULL, updated_at = ?
+         WHERE id = ? AND tenant_id = ? AND status IN ('booked', 'confirmed')`
+      )
+      .run(newStartIso, newEndIso, ts, appointmentId, getTenantId());
+    if (Number(update.changes) !== 1) throw new NotFoundError("appointment_not_found");
+    const updated = findAppointmentById(appointmentId);
+    if (!updated) throw new NotFoundError("appointment_not_found");
+    database.exec("COMMIT;");
+    return updated;
+  } catch (err) {
+    database.exec("ROLLBACK;");
+    throw err;
   }
-  if (hasConflict(newStartIso, newEndIso, appointmentId, { location_id: appt.location_id ?? undefined, provider_id: appt.provider_id ?? undefined })) {
-    throw new ConflictError("slot_taken");
-  }
-  const ts = nowIso();
-  getDb()
-    .prepare(
-      `UPDATE appointments
-       SET start_iso = ?, end_iso = ?, reminder_sent_at = NULL, updated_at = ?
-       WHERE id = ? AND tenant_id = ? AND status IN ('booked', 'confirmed')`
-    )
-    .run(newStartIso, newEndIso, ts, appointmentId, getTenantId());
-  return findAppointmentById(appointmentId)!;
 }
 
 export function cancel(appointmentId: string, _reason?: string): Appointment {
@@ -393,7 +416,7 @@ export function findLatestBookedByPhone(phone: string): Appointment | null {
   const digits = digitsOnly(phone);
   if (digits.length < 7) return null;
   const encryption = optionalFieldEncryptionFromEnv();
-  const lookup = encryption ? encryption.blindIndex(digits) : digits;
+  const lookup = encryption ? encryption.blindIndex(`${getTenantId()}:${digits}`) : digits;
   const rows = getDb()
     .prepare(
       `SELECT * FROM appointments
