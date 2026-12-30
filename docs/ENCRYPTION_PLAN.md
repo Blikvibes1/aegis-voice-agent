@@ -33,6 +33,13 @@ FAQ content and static business configuration are not automatically personal dat
 - A separate 32-byte lookup key creates HMAC-SHA-256 blind indexes for exact normalized phone/email lookup. Never store raw normalized phone digits as the lookup index.
 - Keys must come from a secret manager or protected deployment environment, not from source control or the SQLite database. Backups and key recovery must be tested.
 
+## Implemented slice (current branch)
+
+- Contact inserts and updates encrypt phone, name, email, tags and arbitrary fields with AES-256-GCM and row/column associated data when encryption keys are configured.
+- Contact phone and email lookup use HMAC-SHA-256 blind indexes; raw lookup values are not stored in lookup columns.
+- Production refuses contact persistence without the encryption keyring and lookup key.
+- Existing contact rows still require a controlled migration before production encryption is enabled. Other sensitive tables remain plaintext until their own migrations are implemented.
+
 ## Rollout sequence
 
 1. Review every database read/write path and every log/export/webhook path.
