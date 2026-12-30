@@ -9,7 +9,6 @@ export type Contact = {
   phone_digits: string;
   name: string;
   email: string | null;
-  email_lookup: string | null;
   tags: string[];
   fields: Record<string, string>;
   lead_score: number | null;
@@ -24,6 +23,7 @@ type ContactRow = {
   phone_digits: string;
   name: string;
   email: string | null;
+  email_lookup: string | null;
   tags: string;
   fields: string;
   lead_score: number | null;
@@ -178,11 +178,13 @@ export function mergeFields(
   if (!c) return null;
   const ts = nowIso();
   const merged = { ...c.fields, ...fields };
+  const encryption = optionalFieldEncryptionFromEnv();
+  const stored = JSON.stringify(merged);
   getDb()
     .prepare(
       "UPDATE contacts SET fields = ?, updated_at = ? WHERE id = ? AND tenant_id = ?"
     )
-    .run(JSON.stringify(merged), ts, contactId, getTenantId());
+    .run(encryption ? encryption.encrypt(stored, aad("fields", contactId)) : stored, ts, contactId, getTenantId());
   return findContactById(contactId);
 }
 
