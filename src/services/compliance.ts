@@ -21,9 +21,14 @@ export type ComplianceReport = {
 export function getComplianceReport(): ComplianceReport {
   const env = getEnv();
   const business = loadBusiness();
-  const phi = Boolean(business.compliance?.phi);
+  const healthcareVertical = /health|clinic|medical|dental|therapy|physio|hospital|doctor/i.test(
+    business.business.vertical || ""
+  );
+  const phi = Boolean(business.compliance?.phi) || healthcareVertical;
   const recording = Boolean(business.compliance?.recording_notice);
-  const recommendations: string[] = [];
+  const recommendations: string[] = [
+    "Sensitive intake writes are disabled because field-level encryption and protected retention are not implemented.",
+  ];
 
   if (phi) {
     recommendations.push(
