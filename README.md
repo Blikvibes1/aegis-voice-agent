@@ -4,15 +4,15 @@
 
 ## What you get
 
-- Voice/text agent: book, reschedule, cancel, qualify, transfer
+- Voice/text agent: check availability, book, reschedule, cancel and qualify (provider handoff is not implemented)
 - SQLite data layer (appointments, contacts, waitlist, intake, tickets, transcripts, FAQ)
 - Timezone-correct availability
 - Optional Google / Microsoft / Calendly calendar sync
 - SMS + email confirmations; YES/NO SMS replies; review requests
 - Waitlist fill on cancel
 - Multi-location + staff routing (service / language / VIP)
-- Deposit links (Stripe or template)
-- Outbound webhooks (Zapier/Make)
+- Deposit-link generation (Stripe or template); payment settlement/reconciliation is not implemented
+- Best-effort outbound webhooks (Zapier/Make); durable retries/idempotency are not implemented
 - Role-based API keys
 - Owner **dashboard** + **test chat** in the browser
 - Jobs: reminders, no-shows, reviews, retention
@@ -49,11 +49,13 @@ docker compose up --build -d
 
 ## Production
 
-See `docs/GO_LIVE.md`. You still need:
+See `docs/GO_LIVE.md`. This build is not currently production-certified for healthcare/PHI workloads. Sensitive intake writes are disabled, and healthcare session/contact/appointment data is not field-level encrypted. Do not process PHI with this build.
+
+Before any production use, you still need:
 
 1. HTTPS host + persistent volume for SQLite  
 2. Real `OPENAI_API_KEY` + strong `API_KEYS`  
-3. One telephony webhook (Vapi, Retell, or Twilio)  
+3. One telephony provider with its webhook signing secret configured  
 4. Optional Twilio SMS, email, calendar, Stripe  
 
 ## License
