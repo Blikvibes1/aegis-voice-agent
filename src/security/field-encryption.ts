@@ -27,7 +27,7 @@ function validateConfig(config: FieldEncryptionConfig): void {
     throw new Error("invalid_encryption_keyring");
   }
   const activeKey = Object.hasOwn(config.keys, config.activeKeyId)
-    ? safeConfig.keys[safeConfig.activeKeyId]
+    ? config.keys[config.activeKeyId]
     : undefined;
   if (!Buffer.isBuffer(activeKey) || activeKey.length !== KEY_BYTES) {
     throw new Error("active_encryption_key_missing");
@@ -46,19 +46,19 @@ export function createFieldEncryption(config: FieldEncryptionConfig): FieldEncry
   const copiedKeys = Object.create(null) as Record<string, Buffer>;
   for (const [keyId, key] of Object.entries(config.keys)) copiedKeys[keyId] = Buffer.from(key);
   const safeConfig: FieldEncryptionConfig = {
-    activeKeyId: safeConfig.activeKeyId,
+    activeKeyId: config.activeKeyId,
     keys: copiedKeys,
     lookupKey: Buffer.from(config.lookupKey),
   };
   validateConfig(safeConfig);
 
   return {
-    activeKeyId: config.activeKeyId,
+    activeKeyId: safeConfig.activeKeyId,
 
     encrypt(plaintext: string, associatedData: string): string {
       if (typeof plaintext !== "string" || !associatedData) throw new Error("invalid_encryption_input");
       const iv = randomBytes(IV_BYTES);
-      const cipher = createCipheriv("aes-256-gcm", config.keys[config.activeKeyId], iv, {
+      const cipher = createCipheriv("aes-256-gcm", safeConfig.keys[safeConfig.activeKeyId], iv, {
         authTagLength: TAG_BYTES,
       });
       cipher.setAAD(Buffer.from(associatedData, "utf8"));
@@ -70,7 +70,7 @@ export function createFieldEncryption(config: FieldEncryptionConfig): FieldEncry
       return [
         "enc",
         "v1",
-        config.activeKeyId,
+        safeConfig.activeKeyId,
         iv.toString("base64url"),
         tag.toString("base64url"),
         ciphertext.toString("base64url"),
