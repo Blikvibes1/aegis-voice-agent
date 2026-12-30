@@ -26,7 +26,7 @@ export async function elevenLabsToolProxy(c: Context) {
   const provided = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || "";
   if (!provided || !secretMatches(provided, secret)) return c.json({ error: "unauthorized" }, 401);
 
-  const name = c.req.param("name");
+  const name = c.req.param("name") || "";
   if (!ALLOWED_TOOLS.has(name)) return c.json({ error: "tool_not_exposed" }, 403);
 
   const raw = await c.req.json().catch(() => null);
