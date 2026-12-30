@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS waitlist (
 );
 
 CREATE INDEX IF NOT EXISTS idx_waitlist_active ON waitlist(tenant_id, status, service_id);
+CREATE INDEX IF NOT EXISTS idx_waitlist_phone_lookup ON waitlist(tenant_id, contact_phone_lookup, status);
 
 CREATE TABLE IF NOT EXISTS intake_records (
   id TEXT PRIMARY KEY,
