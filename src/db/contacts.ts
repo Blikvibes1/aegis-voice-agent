@@ -6,7 +6,6 @@ export type Contact = {
   id: string;
   tenant_id: string;
   phone: string;
-  phone_digits: string;
   name: string;
   email: string | null;
   tags: string[];
@@ -45,7 +44,6 @@ function mapRow(r: ContactRow): Contact {
     id: r.id,
     tenant_id: r.tenant_id,
     phone,
-    phone_digits: r.phone_digits,
     name,
     email,
     tags: JSON.parse(tags) as string[],
