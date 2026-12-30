@@ -23,9 +23,17 @@ function validateConfig(config: FieldEncryptionConfig): void {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(config.activeKeyId)) {
     throw new Error("invalid_active_encryption_key_id");
   }
-  if (!config.keys[config.activeKeyId]) throw new Error("active_encryption_key_missing");
+  if (!config.keys || typeof config.keys !== "object" || Array.isArray(config.keys)) {
+    throw new Error("invalid_encryption_keyring");
+  }
+  const activeKey = Object.hasOwn(config.keys, config.activeKeyId)
+    ? safeConfig.keys[safeConfig.activeKeyId]
+    : undefined;
+  if (!Buffer.isBuffer(activeKey) || activeKey.length !== KEY_BYTES) {
+    throw new Error("active_encryption_key_missing");
+  }
   for (const [keyId, key] of Object.entries(config.keys)) {
-    if (!/^[A-Za-z0-9_-]{1,32}$/.test(keyId) || !Buffer.isBuffer(key) || key.length !== KEY_BYTES) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(keyId) || !Buffer.isBuffer(key) || key.length !== KEY_BYTES) {
       throw new Error("invalid_encryption_keyring");
     }
   }
@@ -35,7 +43,14 @@ function validateConfig(config: FieldEncryptionConfig): void {
 }
 
 export function createFieldEncryption(config: FieldEncryptionConfig): FieldEncryption {
-  validateConfig(config);
+  const copiedKeys = Object.create(null) as Record<string, Buffer>;
+  for (const [keyId, key] of Object.entries(config.keys)) copiedKeys[keyId] = Buffer.from(key);
+  const safeConfig: FieldEncryptionConfig = {
+    activeKeyId: safeConfig.activeKeyId,
+    keys: copiedKeys,
+    lookupKey: Buffer.from(config.lookupKey),
+  };
+  validateConfig(safeConfig);
 
   return {
     activeKeyId: config.activeKeyId,
@@ -71,7 +86,7 @@ export function createFieldEncryption(config: FieldEncryptionConfig): FieldEncry
         throw new Error("unsupported_encryption_envelope");
       }
       const keyId = parts[2];
-      const key = config.keys[keyId];
+      const key = Object.hasOwn(safeConfig.keys, keyId) ? safeConfig.keys[keyId] : undefined;
       if (!key) throw new Error("decryption_key_unavailable");
       try {
         const iv = Buffer.from(parts[3], "base64url");
@@ -98,7 +113,7 @@ export function createFieldEncryption(config: FieldEncryptionConfig): FieldEncry
       if (typeof normalizedValue !== "string" || !normalizedValue) {
         throw new Error("invalid_blind_index_input");
       }
-      return createHmac("sha256", config.lookupKey)
+      return createHmac("sha256", safeConfig.lookupKey)
         .update(normalizedValue, "utf8")
         .digest("hex");
     },
