@@ -2,7 +2,7 @@
 
 ## Current status
 
-The current remediation branch has encryption wired into contacts, appointments, waitlist, intake records, tickets, sessions and call transcripts. Protected contact fields, appointment/waitlist identity and notes, intake payloads, session messages/metadata and transcript content/recording references are encrypted at rest. Exact phone/email lookups use HMAC blind indexes. The legacy migration script has dry-run/apply paths for these six tables. This is **not full database encryption**: Outbound payloads and other sensitive tables still require their own migrations. The existing go-live gate must continue to block healthcare/PHI tenants until the full migration is complete and verified.
+The current remediation branch has encryption wired into 13 database tables: contacts, appointments, waitlist, intake records, tickets, CRM events, audit logs, sessions, call transcripts, outbound calls, outbound campaigns, outbound webhooks and job runs. Protected identity fields, free-text payloads, session messages, transcript content, recording references, webhook URLs and campaign data are encrypted at rest. Phone/email lookup indexes are tenant-scoped HMAC values. A bounded dry-run/apply migration and key-rotation path cover these tables. This is **not full database encryption**: remaining exports, logs, FAQ/config content and any unreviewed data paths still require review. The PHI go-live gate remains blocked pending production migration, backup/restore verification, retention and consent controls.
 
 ## Sensitive data inventory
 
@@ -15,12 +15,12 @@ The current remediation branch has encryption wired into contacts, appointments,
 | call_transcripts | from_number, to_number, recording_url, transcript, summary | Encrypt numbers, recording references, transcript and summary; enforce retention and consent separately |
 | tickets | contact_phone, contact_name, subject, body | Encrypt identity fields and free text |
 | sessions | messages, meta | Encrypt the entire serialized payload; enforce TTL deletion |
-| crm_events | summary, next_action | Encrypt free-text fields; restrict access |
-| audit_log | actor, detail | Encrypt or strictly sanitize details so PII/PHI is never logged in plaintext |
+| crm_events | outcome, summary, next_action | Encrypt all free-text fields; restrict access |
+| audit_log | actor, detail | Encrypt actor identifiers and serialized detail payloads; keep action/timestamp queryable |
 | outbound_webhooks | target_url, payload | Encrypt payload and any URL containing credentials or personal data |
 | outbound_calls | contact_phone, contact_name, result | Encrypt identity fields and free-text results |
-| outbound_campaigns | script, target_filter | Review for embedded personal data; encrypt if filters/scripts contain it |
-| job_runs | detail | Sanitize and encrypt any job detail that can contain customer data |
+| outbound_campaigns | name, script, target_filter | Encrypt campaign name, script and target filter |
+| job_runs | detail | Encrypt serialized job detail; keep job name/status/timestamp queryable |
 
 FAQ content and static business configuration are not automatically personal data, but must still be reviewed for accidental customer-specific content. API key hashes are already one-way hashes and should remain hashed.
 
