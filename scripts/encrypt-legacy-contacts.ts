@@ -2,6 +2,7 @@ import { getDb, closeDb } from "../src/db/client.js";
 import { fieldEncryptionFromEnv } from "../src/security/field-encryption.js";
 
 const apply = process.argv.includes("--apply");
+const rotateExisting = process.argv.includes("--rotate");
 const batchArg = process.argv.find((arg) => arg.startsWith("--batch-size="));
 const batchSize = batchArg ? Number(batchArg.slice("--batch-size=".length)) : 500;
 if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 5000) {
@@ -15,10 +16,16 @@ const encryption = fieldEncryptionFromEnv();
 const db = getDb();
 const encrypted = (value: string, aad: string): string => {
   if (value.startsWith("enc:v1:")) {
-    encryption.decrypt(value, aad); // authenticate existing envelopes before skipping
-    return value;
+    const decrypted = encryption.decrypt(value, aad); // authenticate existing envelopes before skipping
+    const keyId = value.split(":")[2];
+    return rotateExisting && keyId !== encryption.activeKeyId ? encryption.encrypt(decrypted, aad) : value;
   }
   return encryption.encrypt(value, aad);
+};
+const needsMigration = (value: string | null): boolean => {
+  if (value === null) return false;
+  if (!value.startsWith("enc:v1:")) return true;
+  return rotateExisting && value.split(":")[2] !== encryption.activeKeyId;
 };
 const plaintext = (value: string | null, aad: string): string | null => {
   if (value === null) return null;
@@ -52,13 +59,13 @@ try {
         const emailNormalized = emailPlain?.trim().toLowerCase() ?? null;
         const expectedPhoneLookup = encryption.blindIndex(`${row.tenant_id}:${phoneDigits}`);
         const expectedEmailLookup = emailNormalized === null ? null : encryption.blindIndex(`${row.tenant_id}:${emailNormalized}`);
-        const needsWork = !row.phone.startsWith("enc:v1:") ||
+        const needsWork = needsMigration(row.phone) ||
           row.phone_digits !== expectedPhoneLookup ||
-          !row.name.startsWith("enc:v1:") ||
-          (row.email !== null && !row.email.startsWith("enc:v1:")) ||
+          needsMigration(row.name) ||
+          (row.email !== null && needsMigration(row.email)) ||
           row.email_lookup !== expectedEmailLookup ||
-          !row.tags.startsWith("enc:v1:") ||
-          !row.fields.startsWith("enc:v1:");
+          needsMigration(row.tags) ||
+          needsMigration(row.fields);
         if (needsWork) changed++;
         if (apply) {
           update.run(
@@ -105,13 +112,13 @@ try {
           const phoneDigits = phonePlain.replace(/[^0-9]/g, "");
           const expectedLookup = encryption.blindIndex(`${row.tenant_id}:${phoneDigits}`);
           let depositUrlPlain: string | null = null;
-          let needsWork = !row.contact_phone.startsWith("enc:v1:") || row.contact_phone_lookup !== expectedLookup ||
-            !row.contact_name.startsWith("enc:v1:") || (row.contact_email !== null && !row.contact_email.startsWith("enc:v1:")) ||
-            (row.notes !== null && !row.notes.startsWith("enc:v1:"));
+          let needsWork = needsMigration(row.contact_phone) || row.contact_phone_lookup !== expectedLookup ||
+            needsMigration(row.contact_name) || (row.contact_email !== null && needsMigration(row.contact_email)) ||
+            (row.notes !== null && needsMigration(row.notes));
           if (table === "appointments") {
             const appointmentRow = row as typeof rows[number] & { deposit_url?: string | null };
             depositUrlPlain = plaintext(appointmentRow.deposit_url ?? null, `appointments.deposit_url:${row.id}`);
-            if (appointmentRow.deposit_url != null && !appointmentRow.deposit_url.startsWith("enc:v1:")) needsWork = true;
+            if (appointmentRow.deposit_url != null && needsMigration(appointmentRow.deposit_url)) needsWork = true;
           }
           if (needsWork) tableChanged++;
           if (apply) {
@@ -151,7 +158,7 @@ try {
           const values = Object.fromEntries(fields.map((field) => [field, plaintext(row[field], `intake_records.${field}:${row.id}`)])) as Record<(typeof fields)[number], string | null>;
           const rawFieldsAad = `intake_records.raw_fields:${row.id}`;
           const rawFieldsPlain = plaintext(row.raw_fields, rawFieldsAad)!;
-          const needsWork = fields.some((field) => row[field] !== null && !row[field]!.startsWith("enc:v1:")) || !row.raw_fields.startsWith("enc:v1:");
+          const needsWork = fields.some((field) => row[field] !== null && !row[field]!.startsWith("enc:v1:")) || needsMigration(row.raw_fields);
           if (needsWork) tableChanged++;
           if (apply) db.prepare("UPDATE intake_records SET payer_name = ?, member_id = ?, group_number = ?, reason_for_visit = ?, allergies = ?, medications = ?, raw_fields = ? WHERE id = ?").run(
             ...fields.map((field) => values[field] === null ? null : encrypted(values[field]!, `intake_records.${field}:${row.id}`)),
@@ -173,7 +180,7 @@ try {
         for (const row of rows) {
           const urlAad = `outbound_webhooks.target_url:${row.id}`; const payloadAad = `outbound_webhooks.payload:${row.id}`;
           const urlPlain = plaintext(row.target_url, urlAad)!; const payloadPlain = plaintext(row.payload, payloadAad)!;
-          const needsWork = !row.target_url.startsWith("enc:v1:") || !row.payload.startsWith("enc:v1:");
+          const needsWork = needsMigration(row.target_url) || needsMigration(row.payload);
           if (needsWork) tableChanged++;
           if (apply) db.prepare("UPDATE outbound_webhooks SET target_url = ?, payload = ? WHERE id = ?").run(encrypted(urlPlain, urlAad), encrypted(payloadPlain, payloadAad), row.id);
         }
@@ -193,7 +200,7 @@ try {
         for (const row of rows) {
           const nameAad = `outbound_campaigns.name:${row.id}`; const scriptAad = `outbound_campaigns.script:${row.id}`; const filterAad = `outbound_campaigns.target_filter:${row.id}`;
           const namePlain = plaintext(row.name, nameAad)!; const scriptPlain = plaintext(row.script, scriptAad)!; const filterPlain = plaintext(row.target_filter, filterAad)!;
-          const needsWork = !row.name.startsWith("enc:v1:") || !row.script.startsWith("enc:v1:") || !row.target_filter.startsWith("enc:v1:");
+          const needsWork = needsMigration(row.name) || needsMigration(row.script) || needsMigration(row.target_filter);
           if (needsWork) tableChanged++;
           if (apply) db.prepare("UPDATE outbound_campaigns SET name = ?, script = ?, target_filter = ? WHERE id = ?").run(encrypted(namePlain, nameAad), encrypted(scriptPlain, scriptAad), encrypted(filterPlain, filterAad), row.id);
         }
@@ -213,7 +220,7 @@ try {
         for (const row of rows) {
           const phoneAad = `outbound_calls.contact_phone:${row.id}`; const nameAad = `outbound_calls.contact_name:${row.id}`; const resultAad = `outbound_calls.result:${row.id}`;
           const phonePlain = plaintext(row.contact_phone, phoneAad)!; const namePlain = plaintext(row.contact_name, nameAad); const resultPlain = plaintext(row.result, resultAad);
-          const needsWork = !row.contact_phone.startsWith("enc:v1:") || (row.contact_name !== null && !row.contact_name.startsWith("enc:v1:")) || (row.result !== null && !row.result.startsWith("enc:v1:"));
+          const needsWork = needsMigration(row.contact_phone) || (row.contact_name !== null && needsMigration(row.contact_name)) || (row.result !== null && needsMigration(row.result));
           if (needsWork) tableChanged++;
           if (apply) db.prepare("UPDATE outbound_calls SET contact_phone = ?, contact_name = ?, result = ? WHERE id = ?").run(encrypted(phonePlain, phoneAad), namePlain === null ? null : encrypted(namePlain, nameAad), resultPlain === null ? null : encrypted(resultPlain, resultAad), row.id);
         }
@@ -233,7 +240,7 @@ try {
         for (const row of rows) {
           const outcomeAad = `crm_events.outcome:${row.id}`; const summaryAad = `crm_events.summary:${row.id}`; const nextAad = `crm_events.next_action:${row.id}`;
           const outcomePlain = plaintext(row.outcome, outcomeAad)!; const summaryPlain = plaintext(row.summary, summaryAad)!; const nextPlain = plaintext(row.next_action, nextAad);
-          const needsWork = !row.outcome.startsWith("enc:v1:") || !row.summary.startsWith("enc:v1:") || (row.next_action !== null && !row.next_action.startsWith("enc:v1:"));
+          const needsWork = needsMigration(row.outcome) || needsMigration(row.summary) || (row.next_action !== null && needsMigration(row.next_action));
           if (needsWork) tableChanged++;
           if (apply) db.prepare("UPDATE crm_events SET outcome = ?, summary = ?, next_action = ? WHERE id = ?").run(encrypted(outcomePlain, outcomeAad), encrypted(summaryPlain, summaryAad), nextPlain === null ? null : encrypted(nextPlain, nextAad), row.id);
         }
@@ -253,7 +260,7 @@ try {
         for (const row of rows) {
           const actorAad = `audit_log.actor:${row.id}`; const detailAad = `audit_log.detail:${row.id}`;
           const actorPlain = plaintext(row.actor, actorAad); const detailPlain = plaintext(row.detail, detailAad)!;
-          const needsWork = (row.actor !== null && !row.actor.startsWith("enc:v1:")) || !row.detail.startsWith("enc:v1:");
+          const needsWork = (row.actor !== null && needsMigration(row.actor)) || needsMigration(row.detail);
           if (needsWork) tableChanged++;
           if (apply) db.prepare("UPDATE audit_log SET actor = ?, detail = ? WHERE id = ?").run(actorPlain === null ? null : encrypted(actorPlain, actorAad), encrypted(detailPlain, detailAad), row.id);
         }
@@ -275,8 +282,8 @@ try {
           const subjectAad = `tickets.subject:${row.id}`; const bodyAad = `tickets.body:${row.id}`;
           const phonePlain = plaintext(row.contact_phone, phoneAad); const namePlain = plaintext(row.contact_name, nameAad);
           const subjectPlain = plaintext(row.subject, subjectAad)!; const bodyPlain = plaintext(row.body, bodyAad)!;
-          const needsWork = (row.contact_phone !== null && !row.contact_phone.startsWith("enc:v1:")) ||
-            (row.contact_name !== null && !row.contact_name.startsWith("enc:v1:")) || !row.subject.startsWith("enc:v1:") || !row.body.startsWith("enc:v1:");
+          const needsWork = (row.contact_phone !== null && needsMigration(row.contact_phone)) ||
+            (row.contact_name !== null && needsMigration(row.contact_name)) || needsMigration(row.subject) || needsMigration(row.body);
           if (needsWork) tableChanged++;
           if (apply) db.prepare("UPDATE tickets SET contact_phone = ?, contact_name = ?, subject = ?, body = ? WHERE id = ?").run(
             phonePlain === null ? null : encrypted(phonePlain, phoneAad), namePlain === null ? null : encrypted(namePlain, nameAad),
@@ -298,7 +305,7 @@ try {
         for (const row of rows) {
           const messagesAad = `sessions.messages:${row.id}`; const metaAad = `sessions.meta:${row.id}`;
           const messagesPlain = plaintext(row.messages, messagesAad)!; const metaPlain = plaintext(row.meta, metaAad)!;
-          const needsWork = !row.messages.startsWith("enc:v1:") || !row.meta.startsWith("enc:v1:");
+          const needsWork = needsMigration(row.messages) || needsMigration(row.meta);
           if (needsWork) tableChanged++;
           if (apply) db.prepare("UPDATE sessions SET messages = ?, meta = ? WHERE id = ?").run(encrypted(messagesPlain, messagesAad), encrypted(metaPlain, metaAad), row.id);
         }
@@ -322,10 +329,10 @@ try {
           const fromPlain = plaintext(row.from_number, fromAad); const toPlain = plaintext(row.to_number, toAad);
           const recordingPlain = plaintext(row.recording_url, recordingAad); const transcriptPlain = plaintext(row.transcript, transcriptAad)!;
           const summaryPlain = plaintext(row.summary, summaryAad);
-          const needsWork = (row.from_number !== null && !row.from_number.startsWith("enc:v1:")) ||
-            (row.to_number !== null && !row.to_number.startsWith("enc:v1:")) ||
-            (row.recording_url !== null && !row.recording_url.startsWith("enc:v1:")) ||
-            !row.transcript.startsWith("enc:v1:") || (row.summary !== null && !row.summary.startsWith("enc:v1:"));
+          const needsWork = (row.from_number !== null && needsMigration(row.from_number)) ||
+            (row.to_number !== null && needsMigration(row.to_number)) ||
+            (row.recording_url !== null && needsMigration(row.recording_url)) ||
+            needsMigration(row.transcript) || (row.summary !== null && needsMigration(row.summary));
           if (needsWork) tableChanged++;
           if (apply) db.prepare("UPDATE call_transcripts SET from_number = ?, to_number = ?, recording_url = ?, transcript = ?, summary = ? WHERE id = ?").run(
             fromPlain === null ? null : encrypted(fromPlain, fromAad), toPlain === null ? null : encrypted(toPlain, toAad),
