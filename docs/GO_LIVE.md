@@ -1,5 +1,21 @@
 # Go-live checklist
 
+## Current release gate
+
+The current build is **not production-certified for healthcare/PHI workloads**. Do not use it to store or process patient health information.
+
+The following capabilities remain unsupported and must not be represented as working:
+
+- Field-level encryption and key management/rotation for patient, appointment, session and intake data.
+- Sensitive intake writes (disabled in the tool handler).
+- Recording notice/consent enforcement in provider call flows.
+- Actual provider call handoff/transfer.
+- Verified payment webhook settlement and reconciliation.
+- Provider-to-tenant routing for multi-tenant telephony webhooks.
+- Durable outbound webhook retry/idempotency and cross-process job locking.
+
+The go-live checker intentionally fails when these requirements apply. Do not bypass it by changing compliance flags or removing configured transfer/deposit requirements.
+
 ## 1. Environment
 
 - [ ] `NODE_ENV=production`
@@ -8,43 +24,48 @@
 - [ ] `PUBLIC_BASE_URL=https://your-domain` (HTTPS)
 - [ ] `CORS_ORIGINS` limited to your admin UI only
 - [ ] Persistent volume for `DATABASE_PATH`
+- [ ] Configure a provider webhook signing secret: `VAPI_WEBHOOK_SECRET`, `RETELL_API_KEY`, or `TWILIO_AUTH_TOKEN`
 
 ## 2. Tenant config
 
-- [ ] `config/tenants/{id}.yaml` hours, services, staff, greeting correct
+- [ ] `config/tenants/{id}.yaml` or `.yml` hours, services, staff and greeting correct
 - [ ] Timezone matches the practice
 - [ ] Disqualifiers / urgent rules reviewed by owner
+- [ ] Do not configure multiple tenants until provider-to-tenant webhook routing is implemented and verified
 
-## 3. Integrations (pick what the client needs)
+## 3. Integrations
 
-- [ ] **Telephony**: Vapi *or* Retell *or* Twilio Voice webhook pointed at HTTPS
-- [ ] Webhook secrets set (`VAPI_WEBHOOK_SECRET` / Retell / Twilio auth token)
-- [ ] **SMS**: Twilio from a verified number (TCPA/consent posture agreed)
+- [ ] **Telephony**: Vapi, Retell or Twilio Voice webhook pointed at HTTPS; verify provider signatures end-to-end
+- [ ] **SMS**: Twilio from a verified number; review opt-in/opt-out and applicable consent requirements
 - [ ] **Email**: `EMAIL_FROM` + Resend or Postmark
-- [ ] **Google Calendar**: calendar shared to service account; test book appears
+- [ ] **Google Calendar**: calendar shared to service account; test create/update/delete and failure handling
+- [ ] **Payments**: do not require deposits until a verified payment webhook and settlement reconciliation are implemented
+- [ ] **Human handoff**: do not configure transferable staff until provider-specific handoff is implemented and tested
 
 ## 4. Verification
 
-```bash
-curl -s https://YOUR_HOST/health
-curl -s https://YOUR_HOST/ready
-curl -s -H "x-api-key: $API_KEY" https://YOUR_HOST/admin/integrations
-curl -s -H "x-api-key: $API_KEY" https://YOUR_HOST/admin/metrics
-npm test
-EVAL_MODE=live npm run eval   # with real OPENAI_API_KEY
-```
+- [ ] `npm ci`
+- [ ] `npm run typecheck`
+- [ ] `npm test`
+- [ ] `npm run go-live-check` (must pass for the exact production configuration)
+- [ ] Run live model evaluation with a real provider key
+- [ ] Test provider webhook signatures using real provider test requests
+- [ ] Test booking, rescheduling, cancellation and calendar failure paths in a staging environment
+- [ ] Confirm backup and restore of the persistent database volume
 
-- [ ] Place a real test call: book → confirm SMS/email → see GCal event → cancel
-- [ ] Emergency script: agent directs to emergency services
-- [ ] Transfer to a real staff line works
+## 5. Operations
 
-## 5. Ops
+- [ ] Log drain and host monitoring
+- [ ] Backup SQLite daily and test restoration
+- [ ] Monitor webhook delivery failures; retries are not durable in this build
+- [ ] Use one application worker until cross-process job locking is implemented
+- [ ] Define data retention and deletion for every stored data category
 
-- [ ] `npm run jobs` or rely on API job interval
-- [ ] Log drain / host monitoring
-- [ ] Backup SQLite daily (or move to managed DB later)
-- [ ] Owner knows how to cancel via `/admin` or you
+## Explicitly unsupported
 
-## Out of scope until paid
-
-HIPAA BAA packaging, multi-region HA, custom admin UI, outbound sales dialer.
+- Healthcare/PHI processing without field-level encryption, protected retention and required contractual safeguards.
+- Recording consent enforcement.
+- Provider call transfer/handoff.
+- Payment settlement reconciliation.
+- Multi-tenant telephony routing.
+- Outbound campaign dispatch.
