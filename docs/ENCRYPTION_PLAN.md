@@ -52,6 +52,10 @@ FAQ content and static business configuration are not automatically personal dat
 8. Verify rotation, restore-from-backup, tamper detection, wrong-AAD rejection and retention deletion.
 9. Only then change the PHI go-live gate. Intake writes remain disabled until its own fields and legacy records are verified.
 
+## Contact migration command
+
+The first legacy-data migration is `npm run migrate:encrypt-contacts`. It defaults to a read-only dry run and processes records in bounded batches. Apply mode requires both `--apply` and the explicit `--backup-confirmed` acknowledgement. Run the dry run first, preserve and verify a database backup, then apply using the same keyring that will be used by the application. The script is idempotent for already-encrypted fields and authenticates existing envelopes before skipping them. It covers contacts only; no other table is yet covered by this migration.
+
 ## Release rules
 
 - Missing keys, malformed envelopes, unknown key IDs, authentication-tag failures or legacy plaintext in a protected field must fail closed.
