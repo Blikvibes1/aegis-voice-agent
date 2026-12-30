@@ -63,6 +63,12 @@ const ticket = createTicket({
 });
 assert.equal(listTickets({ status: "open" }).length, 1);
 assert.ok(ticket.id.startsWith("tkt_"));
+assert.equal(ticket.subject, "After hours callback");
+const rawTicket = testDb.prepare("SELECT contact_phone, contact_name, subject, body FROM tickets WHERE id = ?").get(ticket.id) as { contact_phone: string | null; contact_name: string | null; subject: string; body: string };
+assert.ok(rawTicket.contact_phone?.startsWith("enc:v1:"));
+assert.ok(rawTicket.contact_name === null || rawTicket.contact_name.startsWith("enc:v1:"));
+assert.ok(rawTicket.subject.startsWith("enc:v1:"));
+assert.ok(rawTicket.body.startsWith("enc:v1:"));
 
 closeDb();
 console.log("waitlist-faq.test.ts passed");
