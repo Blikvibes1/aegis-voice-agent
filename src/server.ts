@@ -205,8 +205,6 @@ export function createApp() {
         if (!modelAvailable) {
           return c.json({ ok: false, reason: "configured_local_model_not_pulled" }, 503);
         }
-      } else if (!(env.LLM_API_KEY || env.OPENAI_API_KEY)) {
-        return c.json({ ok: false, reason: "missing_llm_api_key" }, 503);
       }
 
       return c.json({ ok: true, llm_provider: env.LLM_PROVIDER, model: env.LLM_MODEL });

@@ -60,7 +60,7 @@ See `docs/GO_LIVE.md`. This build is not currently production-certified for heal
 Before any production use, you still need:
 
 1. HTTPS host + persistent volume for SQLite  
-2. Reachable local Ollama model server (or an intentionally configured OpenAI-compatible provider) + strong `API_KEYS`  
+2. Reachable local Ollama model server + strong `API_KEYS`  
 3. ElevenLabs Agents configured with the authenticated AEGIS custom-LLM gateway and a supported phone/SIP connection; legacy provider webhooks still require their own signing secrets  
 4. Optional Twilio SMS, email, calendar, Stripe  
 

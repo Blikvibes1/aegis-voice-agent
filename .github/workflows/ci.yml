@@ -28,13 +28,11 @@ jobs:
         run: docker build --tag aegis-voice-agent:ci .
       - name: Unit tests
         env:
-          OPENAI_API_KEY: test-key-ci
           NODE_ENV: test
           TENANT_ID: northline
         run: npm test
       - name: Verify unsafe sample configuration is blocked by go-live checks
         env:
-          OPENAI_API_KEY: sk-proj-ci-validation-placeholder-abcdefghijklmnopqrstuvwxyz
           NODE_ENV: test
           TENANT_ID: northline
         run: |
@@ -55,31 +53,9 @@ jobs:
             fi
           done
       - name: Compose prompts
-        env:
-          OPENAI_API_KEY: test-key-ci
         run: npm run compose
       - name: Eval (heuristic)
         env:
-          OPENAI_API_KEY: test-key-ci
           NODE_ENV: test
           EVAL_MODE: heuristic
-        run: npm run eval
-
-  eval-live:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' && vars.RUN_LIVE_EVAL == 'true'
-    needs: test
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - run: npm ci
-      - name: Live eval
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          NODE_ENV: test
-          EVAL_MODE: live
-          TENANT_ID: northline
         run: npm run eval

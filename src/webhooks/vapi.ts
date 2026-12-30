@@ -6,10 +6,8 @@
 import type { Context } from "hono";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getEnv } from "../config/env.js";
-import { runSessionTurn, getSystemPrompt } from "../agent/runtime.js";
-import { toolDefinitions } from "../tools/schemas.js";
+import { runSessionTurn } from "../agent/runtime.js";
 import { handleTool } from "../tools/handler.js";
-import { loadBusiness } from "../services/business.js";
 import { logger } from "../lib/logger.js";
 
 function verifyVapiSignature(
@@ -54,33 +52,10 @@ export async function vapiWebhook(c: Context) {
 
   // Assistant config bootstrap
   if (type === "assistant-request" || type === "assistant.request") {
-    if (getEnv().LLM_PROVIDER !== "openai-compatible") {
-      return c.json({
-        error: "vapi_hosted_model_not_configured",
-        message: "This deployment uses local Ollama. Use the ElevenLabs custom-LLM integration or configure a reachable OpenAI-compatible provider for Vapi.",
-      }, 501);
-    }
-    const system = await getSystemPrompt();
-    const business = loadBusiness();
     return c.json({
-      assistant: {
-        name: business.agent.spoken_name,
-        model: {
-          provider: "openai",
-          model: getEnv().LLM_MODEL,
-          systemPrompt: system,
-          tools: toolDefinitions.map((t) => ({
-            type: "function",
-            function: t.function,
-          })),
-        },
-        voice: {
-          provider: "11labs",
-          voiceId: business.agent.voice_id || "default",
-        },
-        firstMessage: business.business.greeting,
-      },
-    });
+      error: "vapi_assistant_bootstrap_disabled",
+      message: "This deployment uses a local Ollama model with ElevenLabs Custom LLM. Vapi assistant bootstrap is intentionally disabled.",
+    }, 501);
   }
 
   // Tool call from Vapi

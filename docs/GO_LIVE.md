@@ -20,7 +20,6 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 
 - [ ] `NODE_ENV=production`
 - [ ] For ElevenLabs, configure separate 32+ character ELEVENLABS_LLM_API_KEY and ELEVENLABS_TOOLS_API_KEY secrets plus ELEVENLABS_AGENT_ID; configure the agent Custom LLM URL as https://YOUR_HOST/elevenlabs/v1/chat/completions and store the same secret in ElevenLabs
-- [ ] If intentionally using `LLM_PROVIDER=openai-compatible`, set `LLM_API_KEY` and confirm provider pricing before enabling it
 - [ ] Strong `API_KEYS` (long random, rotate quarterly)
 - [ ] The configured local Ollama model is available to the application; no hosted LLM key is needed for the default setup
 - [ ] `PUBLIC_BASE_URL=https://your-domain` (HTTPS)

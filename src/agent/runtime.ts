@@ -64,12 +64,7 @@ export async function buildAgentConfig() {
 
 function getClient(): OpenAI {
   const env = getEnv();
-  return new OpenAI({
-    apiKey: env.LLM_PROVIDER === "ollama"
-      ? "ollama"
-      : (env.LLM_API_KEY || env.OPENAI_API_KEY || ""),
-    baseURL: env.LLM_BASE_URL,
-  });
+  return new OpenAI({ apiKey: "ollama", baseURL: env.LLM_BASE_URL });
 }
 
 function toOpenAIMessages(

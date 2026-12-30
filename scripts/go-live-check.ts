@@ -29,17 +29,13 @@ async function main() {
     return;
   }
 
-  const llmConfigured = env.LLM_PROVIDER === "ollama"
-    ? Boolean(env.LLM_MODEL && env.LLM_BASE_URL)
-    : Boolean((env.LLM_API_KEY || env.OPENAI_API_KEY) && env.LLM_MODEL && env.LLM_BASE_URL);
+  const llmConfigured = Boolean(env.LLM_MODEL && env.LLM_BASE_URL);
   add(
     "llm_provider_configured",
     llmConfigured,
-    env.LLM_PROVIDER === "ollama"
+    llmConfigured
       ? `local Ollama configured · model=${env.LLM_MODEL} · endpoint=${env.LLM_BASE_URL}; server reachability is not tested here`
-      : llmConfigured
-        ? `OpenAI-compatible endpoint configured · model=${env.LLM_MODEL}`
-        : "BLOCKED: model endpoint, model name, or provider API key is missing"
+      : "BLOCKED: local model endpoint or model name is missing"
   );
 
   add(
