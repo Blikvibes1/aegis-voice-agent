@@ -15,7 +15,6 @@ import {
   markWaitlistBooked,
   resetWaitlistOffer,
   cancelWaitlist,
-  findWaitlistById,
 } from "../src/db/waitlist.js";
 
 process.env.OPENAI_API_KEY = "test-key";
