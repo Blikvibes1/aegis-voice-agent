@@ -23,6 +23,7 @@ database.prepare("INSERT INTO crm_events (id, tenant_id, contact_id, outcome, su
 database.prepare("INSERT INTO audit_log (id, tenant_id, action, actor, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)").run("aud_migration", "northline", "test.event", "private-actor", "{\"private\":true}", now);
 database.prepare("INSERT INTO sessions (id, tenant_id, messages, meta, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run("sess_migration", "northline", "[{\"content\":\"private session text\"}]", "{\"caller\":\"private\"}", now, now, later);
 database.prepare("INSERT INTO call_transcripts (id, tenant_id, session_id, from_number, to_number, recording_url, transcript, summary, started_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run("tr_migration", "northline", "sess_migration", "+15550004444", "+15550005555", "https://recording.example.test/private", "private transcript", "private summary", now, now);
+database.prepare("INSERT INTO job_runs (id, tenant_id, job_name, status, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)").run("job_migration", "northline", "legacy_job", "ok", "{\"private\":\"job detail\"}", now);
 database.prepare("INSERT INTO outbound_webhooks (id, tenant_id, event, target_url, payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run("owh_migration", "northline", "test.event", "https://hooks.example.test/secret", "{\"phone\":\"+15550004444\"}", "delivered", now);
 database.prepare("INSERT INTO outbound_campaigns (id, tenant_id, name, script, target_filter, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run("camp_migration", "northline", "Private campaign", "Private campaign script", "{\"phone\":\"+15550004444\"}", now, now);
 database.prepare("INSERT INTO outbound_calls (id, tenant_id, campaign_id, contact_id, contact_phone, contact_name, result, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run("ocall_migration", "northline", "camp_migration", "ctc_migration", "+15550004444", "Legacy Contact", "private call result", now, now);
@@ -65,10 +66,12 @@ try {
   assert.equal(check("crm_events", "summary", "evt_migration", "crm_events.summary:evt_migration"), "private CRM summary");
   assert.equal(check("audit_log", "detail", "aud_migration", "audit_log.detail:aud_migration"), "{\"private\":true}");
   assert.equal(check("sessions", "messages", "sess_migration", "sessions.messages:sess_migration"), "[{\"content\":\"private session text\"}]");
+  assert.equal(check("job_runs", "detail", "job_migration", "job_runs.detail:job_migration"), "{\"private\":\"job detail\"}");
   assert.equal(check("call_transcripts", "transcript", "tr_migration", "call_transcripts.transcript:tr_migration"), "private transcript");
   assert.equal(check("outbound_webhooks", "target_url", "owh_migration", "outbound_webhooks.target_url:owh_migration"), "https://hooks.example.test/secret");
   assert.equal(check("outbound_campaigns", "script", "camp_migration", "outbound_campaigns.script:camp_migration"), "Private campaign script");
   assert.equal(check("outbound_calls", "result", "ocall_migration", "outbound_calls.result:ocall_migration"), "private call result");
+  assert.equal(check("job_runs", "detail", "job_migration", "job_runs.detail:job_migration"), "{\"private\":\"job detail\"}");
   const contactIndex = migrated.prepare("SELECT phone_digits, email_lookup FROM contacts WHERE id = ?").get("ctc_migration") as { phone_digits: string; email_lookup: string };
   assert.match(contactIndex.phone_digits, /^[a-f0-9]{64}$/);
   assert.match(contactIndex.email_lookup, /^[a-f0-9]{64}$/);
