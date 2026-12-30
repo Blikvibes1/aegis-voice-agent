@@ -132,7 +132,7 @@ export function createAppointment(input: {
   const tenant = getTenantId();
   const encryption = optionalFieldEncryptionFromEnv();
   const phoneDigits = digitsOnly(input.contact_phone);
-  const phoneLookup = encryption ? encryption.blindIndex(phoneDigits) : phoneDigits;
+  const phoneLookup = encryption ? encryption.blindIndex(`${tenant}:${phoneDigits}`) : phoneDigits;
   const stored = (column: string, value: string | null) => value === null ? null : encryption ? encryption.encrypt(value, aad(column, id)) : value;
   getDb()
     .prepare(
@@ -169,7 +169,7 @@ export function lookupByPhone(
   const digits = digitsOnly(phone);
   if (digits.length < 7) return [];
   const encryption = optionalFieldEncryptionFromEnv();
-  const lookup = encryption ? encryption.blindIndex(digits) : digits;
+  const lookup = encryption ? encryption.blindIndex(`${getTenantId()}:${digits}`) : digits;
   const rows = getDb()
     .prepare(
       `SELECT * FROM appointments
