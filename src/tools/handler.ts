@@ -5,7 +5,6 @@ import * as callControl from "../services/call-control.js";
 import * as waitlist from "../services/waitlist.js";
 import * as payments from "../services/payments.js";
 import * as routing from "../services/routing.js";
-import { saveIntake } from "../db/intake.js";
 import { searchFaq as faqSearch } from "../db/faq.js";
 import { createTicket } from "../db/tickets.js";
 import { findWaitlistById } from "../db/waitlist.js";
@@ -41,7 +40,6 @@ import {
   resolveTransfer,
 } from "./extra-schemas.js";
 import { logger } from "../lib/logger.js";
-import { loadBusiness } from "../services/business.js";
 
 export type ToolContext = { callerPhone?: string; trusted?: boolean };
 
@@ -199,14 +197,11 @@ export async function handleTool(
         if (!context.trusted && !hasCallerIdentity(context)) {
           return { ok: false, error: "caller_identity_unverified" };
         }
-        if (loadBusiness().compliance?.phi) {
-          // Consent is necessary but not sufficient: this build has no field-level
-          // encryption, so do not persist PHI in plaintext.
-          return { ok: false, error: "phi_storage_not_supported" };
-        }
-        const record = saveIntake(a);
-        audit("intake.captured", { intake_id: record.id });
-        return { ok: true, intake: record };
+        // Intake fields can contain health, insurance, and other sensitive data.
+        // This build has no field-level encryption or protected retention path.
+        // Do not persist them even when a tenant has mistakenly left PHI mode off.
+        void a;
+        return { ok: false, error: "phi_storage_not_supported" };
       }
       case "search_faq": {
         const a = searchFaq.parse(args);
