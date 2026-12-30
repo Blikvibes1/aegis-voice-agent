@@ -35,7 +35,7 @@ export function getComplianceReport(): ComplianceReport {
 
   if (phi) {
     recommendations.push(
-      "Field-level encryption is partial and legacy data is not yet migrated. Remaining data paths, exports, logs, encrypted backups and provider processing must be verified before PHI handling."
+      "Field-level encryption is partial; legacy migration and restore verification must be completed and independently confirmed. Remaining data paths, exports, logs, encrypted backups and provider processing must be verified before PHI handling."
     );
     recommendations.push(
       "Execute a BAA with the LLM provider and hosting vendor before any PHI processing."
@@ -58,7 +58,7 @@ export function getComplianceReport(): ComplianceReport {
     recording_notice_required: recording,
     encryption_at_rest: phi
       ? encryptionConfigured
-        ? "partial_field_level_unmigrated"
+        ? "partial_field_level"
         : "not_configured"
       : encryptionConfigured
         ? "partial_field_level"
