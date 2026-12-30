@@ -65,6 +65,9 @@ assert.equal(
   "outbound_campaign_dispatch_not_supported"
 );
 
+const intakeBlocked = await handleTool("capture_intake", { reason_for_visit: "Sensitive health details" }, { trusted: true });
+assert.deepEqual(intakeBlocked, { ok: false, error: "phi_storage_not_supported" }, "sensitive intake is never persisted without field-level encryption, even when PHI mode is off");
+
 const invalidPhone = await handleTool("lookup_appointment", { phone: "not-a-phone" });
 assert.equal((invalidPhone as { error: string }).error, "invalid_arguments");
 
