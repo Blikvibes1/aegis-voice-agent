@@ -198,8 +198,9 @@ export async function handleTool(
           return { ok: false, error: "caller_identity_unverified" };
         }
         // Intake fields can contain health, insurance, and other sensitive data.
-        // This build has no field-level encryption or protected retention path.
-        // Do not persist them even when a tenant has mistakenly left PHI mode off.
+        // Although field-level encryption now covers intake_records, PHI writes
+        // remain disabled until production migration, protected retention and
+        // consent controls have been independently verified.
         void a;
         return { ok: false, error: "phi_storage_not_supported" };
       }
