@@ -39,48 +39,49 @@ export async function emitEvent(
     data: payload,
   };
 
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "User-Agent": "AEGIS-Voice-Agent/2.4",
-          ...(env.OUTBOUND_WEBHOOK_SECRET
-            ? { "X-Aegis-Secret": env.OUTBOUND_WEBHOOK_SECRET }
-            : {}),
-        },
-        body: JSON.stringify(body),
-        // Do not let an unreachable integration stall appointment/call flows.
-        signal: AbortSignal.timeout(10_000),
-      });
-      recordOutboundWebhook({
-        event,
-        target_url: url,
-        payload: body,
-        status: res.ok ? "delivered" : "failed",
-        response_code: res.status,
-        delivered: res.ok,
-      });
-      if (!res.ok) {
-        logger.warn("outbound webhook non-2xx", {
+  await Promise.all(
+    urls.map(async (url) => {
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": "AEGIS-Voice-Agent/2.4",
+            ...(env.OUTBOUND_WEBHOOK_SECRET
+              ? { "X-Aegis-Secret": env.OUTBOUND_WEBHOOK_SECRET }
+              : {}),
+          },
+          body: JSON.stringify(body),
+          // Bound each target independently; parallel fan-out avoids N×timeout latency.
+          signal: AbortSignal.timeout(10_000),
+        });
+        recordOutboundWebhook({
           event,
-          status: res.status,
-          url,
+          target_url: url,
+          payload: body,
+          status: res.ok ? "delivered" : "failed",
+          response_code: res.status,
+          delivered: res.ok,
+        });
+        if (!res.ok) {
+          logger.warn("outbound webhook non-2xx", {
+            event,
+            status: res.status,
+            url,
+          });
+        }
+      } catch (err) {
+        recordOutboundWebhook({
+          event,
+          target_url: url,
+          payload: body,
+          status: "error",
+          attempts: 1,
+        });
+        logger.error("outbound webhook failed", {
+          event,
+          error: err instanceof Error ? err.message : String(err),
         });
       }
-    } catch (err) {
-      recordOutboundWebhook({
-        event,
-        target_url: url,
-        payload: body,
-        status: "error",
-        attempts: 1,
-      });
-      logger.error("outbound webhook failed", {
-        event,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
-}
+    })
+  );}
