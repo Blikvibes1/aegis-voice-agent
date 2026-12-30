@@ -50,6 +50,10 @@ const intake = saveIntake({
   consent_recorded: true,
 });
 assert.ok(intake.id.startsWith("int_"));
+assert.equal(intake.payer_name, "Acme Health");
+assert.equal(intake.member_id, "M123");
+const rawIntake = testDb.prepare("SELECT payer_name, member_id, group_number, reason_for_visit, allergies, medications, raw_fields FROM intake_records WHERE id = ?").get(intake.id) as Record<string, string | null>;
+for (const value of Object.values(rawIntake)) assert.ok(value?.startsWith("enc:v1:"));
 
 const ticket = createTicket({
   subject: "After hours callback",
