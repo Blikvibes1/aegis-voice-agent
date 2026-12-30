@@ -21,7 +21,7 @@ function emit(level: Level, msg: string, fields?: Record<string, unknown>): void
   const entry = {
     ts: new Date().toISOString(),
     level,
-    msg,
+    msg: sanitizeText(msg),
     ...sanitize(fields),
   };
   const line = JSON.stringify(entry);
@@ -36,16 +36,17 @@ const SENSITIVE_LOG_KEY = /(password|secret|api[_-]?key|token|authorization|phon
 const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const PHONE_PATTERN = /\+?\d[\d\s().-]{7,}\d/g;
 
+function sanitizeText(value: string): string {
+  const masked = value.replace(EMAIL_PATTERN, "[redacted-email]").replace(PHONE_PATTERN, "[redacted-phone]");
+  return masked.length > 2000 ? masked.slice(0, 2000) + "…" : masked;
+}
 function sanitizeValue(key: string, value: unknown, depth = 0): unknown {
   if (SENSITIVE_LOG_KEY.test(key)) {
     if (key.toLowerCase() === "error" && typeof value === "string" && /^[a-z0-9_:-]{1,120}$/i.test(value)) return value;
     return "[redacted]";
   }
   if (depth >= 6) return "[truncated]";
-  if (typeof value === "string") {
-    const masked = value.replace(EMAIL_PATTERN, "[redacted-email]").replace(PHONE_PATTERN, "[redacted-phone]");
-    return masked.length > 2000 ? masked.slice(0, 2000) + "…" : masked;
-  }
+  if (typeof value === "string") return sanitizeText(value);
   if (Array.isArray(value)) return value.map((item) => sanitizeValue("", item, depth + 1));
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
