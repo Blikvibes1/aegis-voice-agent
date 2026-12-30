@@ -3,6 +3,7 @@ import { openMemoryDb, closeDb } from "../src/db/client.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import * as calendar from "../src/services/calendar.js";
 import { loadBusiness } from "../src/services/business.js";
+import { findAppointmentById, setDepositInfo } from "../src/db/appointments.js";
 import { zonedLocalToUtc, zonedParts } from "../src/lib/hours.js";
 
 process.env.OPENAI_API_KEY = "test-key";
@@ -136,6 +137,10 @@ if (avail.ok) {
     assert.ok(rawAppointment.contact_email.startsWith("enc:v1:"));
     assert.match(rawAppointment.contact_phone_lookup, /^[a-f0-9]{64}$/);
     assert.equal("contact_phone_lookup" in booked.appointment, false);
+    setDepositInfo(booked.appointment.id, "pending", "https://payments.example.test/secret-token");
+    const rawDeposit = testDb.prepare("SELECT deposit_url FROM appointments WHERE id = ?").get(booked.appointment.id) as { deposit_url: string };
+    assert.ok(rawDeposit.deposit_url.startsWith("enc:v1:"));
+    assert.equal(findAppointmentById(booked.appointment.id)?.deposit_url, "https://payments.example.test/secret-token");
 
     const canceled = await calendar.cancelAppointment({
       appointment_id: booked.appointment.id,
