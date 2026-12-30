@@ -102,14 +102,17 @@ export function listActiveWaitlist(opts?: {
 export function findOfferedWaitlistByPhone(phone: string): WaitlistEntry | null {
   const digits = phone.replace(/\D/g, "").slice(-10);
   if (digits.length < 7) return null;
-  const row = getDb()
+  const rows = getDb()
     .prepare(
       `SELECT * FROM waitlist
        WHERE tenant_id = ? AND status = 'offered' AND contact_phone LIKE ?
-       ORDER BY offered_at DESC LIMIT 1`
+       ORDER BY offered_at DESC`
     )
-    .get(getTenantId(), `%${digits}`) as Row | undefined;
-  return row ? map(row) : null;
+    .all(getTenantId(), `%${digits}`) as Row[];
+  const exact = rows.find((row) =>
+    row.contact_phone.replace(/\D/g, "") === phone.replace(/\D/g, "")
+  );
+  return exact ? map(exact) : null;
 }
 
 export function markWaitlistOffered(id: string): boolean {
