@@ -9,8 +9,11 @@ import { createTicket, listTickets } from "../src/db/tickets.js";
 process.env.OPENAI_API_KEY = "test-key";
 process.env.NODE_ENV = "test";
 process.env.TENANT_ID = "northline";
+process.env.DATA_ENCRYPTION_KEYS = JSON.stringify({ test: Buffer.alloc(32, 1).toString("base64") });
+process.env.DATA_ENCRYPTION_ACTIVE_KEY_ID = "test";
+process.env.DATA_LOOKUP_KEY = Buffer.alloc(32, 2).toString("base64");
 setDefaultTenant("northline");
-openMemoryDb();
+const testDb = openMemoryDb();
 
 const wl = joinWaitlist({
   contact_name: "Wait User",
@@ -19,6 +22,11 @@ const wl = joinWaitlist({
 });
 assert.equal(wl.ok, true);
 assert.ok(wl.entry.id.startsWith("wl_"));
+const rawWaitlist = testDb.prepare("SELECT contact_name, contact_phone, contact_phone_lookup FROM waitlist WHERE id = ?").get(wl.entry.id) as { contact_name: string; contact_phone: string; contact_phone_lookup: string };
+assert.ok(rawWaitlist.contact_name.startsWith("enc:v1:"));
+assert.ok(rawWaitlist.contact_phone.startsWith("enc:v1:"));
+assert.match(rawWaitlist.contact_phone_lookup, /^[a-f0-9]{64}$/);
+assert.equal("contact_phone_lookup" in wl.entry, false);
 
 const listed = listWaitlist("new_patient");
 assert.equal(listed.entries.length, 1);
