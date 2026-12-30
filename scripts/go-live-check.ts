@@ -192,13 +192,13 @@ async function main() {
     true,
     googleCalendarEnabled() ? "configured" : "optional integration not configured; local calendar only"
   );
-  const elevenLabsGatewayConfigured = Boolean(env.ELEVENLABS_AGENT_ID && env.ELEVENLABS_LLM_API_KEY);
+  const elevenLabsGatewayConfigured = Boolean(env.ELEVENLABS_AGENT_ID && env.ELEVENLABS_LLM_API_KEY && env.ELEVENLABS_TOOLS_API_KEY);
   add(
     "elevenlabs_llm_gateway",
     elevenLabsGatewayConfigured,
     elevenLabsGatewayConfigured
       ? `ElevenLabs agent ${env.ELEVENLABS_AGENT_ID} has a dedicated authenticated custom-LLM gateway key configured`
-      : "BLOCKED: configure ELEVENLABS_AGENT_ID and a dedicated 32+ character ELEVENLABS_LLM_API_KEY"
+      : "BLOCKED: configure ELEVENLABS_AGENT_ID plus separate 32+ character ELEVENLABS_LLM_API_KEY and ELEVENLABS_TOOLS_API_KEY secrets"
   );
 
   const signedWebhookProviderConfigured = Boolean(

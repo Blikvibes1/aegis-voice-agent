@@ -6,7 +6,16 @@ type Bucket = { count: number; resetAt: number };
 
 const buckets = new Map<string, Bucket>();
 
-function clientKey(c: Context, elevenLabsKey: string | undefined): string {
+function clientKey(c: Context, elevenLabsKey: string | undefined, elevenLabsToolsKey: string | undefined): string {
+  if (c.req.path.startsWith("/elevenlabs/tools/")) {
+    const token = (c.req.header("authorization") || "").replace(/^Bearer\s+/i, "");
+    if (elevenLabsToolsKey && token) {
+      const providedHash = createHash("sha256").update(token).digest();
+      const expectedHash = createHash("sha256").update(elevenLabsToolsKey).digest();
+      if (timingSafeEqual(providedHash, expectedHash)) return `elevenlabs-tools:${expectedHash.toString("hex")}`;
+    }
+    return "public";
+  }
   if (c.req.path === "/elevenlabs/v1/chat/completions") {
     const token = (c.req.header("authorization") || "").replace(/^Bearer\s+/i, "");
     if (elevenLabsKey && token) {
@@ -25,7 +34,7 @@ function clientKey(c: Context, elevenLabsKey: string | undefined): string {
 
 export async function rateLimit(c: Context, next: Next) {
   const env = getEnv();
-  const key = clientKey(c, env.ELEVENLABS_LLM_API_KEY);
+  const key = clientKey(c, env.ELEVENLABS_LLM_API_KEY, env.ELEVENLABS_TOOLS_API_KEY);
   const now = Date.now();
   let bucket = buckets.get(key);
 

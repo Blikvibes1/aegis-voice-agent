@@ -17,6 +17,7 @@ const envSchema = z.object({
   LLM_BASE_URL: z.string().url().default("http://127.0.0.1:11434/v1"),
   LLM_API_KEY: z.string().optional(),
   ELEVENLABS_LLM_API_KEY: z.string().min(32).optional(),
+  ELEVENLABS_TOOLS_API_KEY: z.string().min(32).optional(),
   ELEVENLABS_AGENT_ID: z.string().optional(),
   ELEVENLABS_TRANSFER_CONFIGURED: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   // Legacy aliases retained for existing OpenAI-compatible deployments.

@@ -20,6 +20,7 @@ ElevenLabs requires a streaming Server-Sent Events response for Custom LLM integ
    - LLM_MODEL=qwen2.5:7b
    - LLM_BASE_URL=http://127.0.0.1:11434/v1 (or the private Ollama address reachable from AEGIS)
    - ELEVENLABS_LLM_API_KEY to a random secret of at least 32 characters
+   - ELEVENLABS_TOOLS_API_KEY to a separate random secret of at least 32 characters
    - ELEVENLABS_AGENT_ID after the agent is created
 3. Deploy AEGIS behind HTTPS. Do not expose Ollama's port 11434. Only the AEGIS gateway route should be reachable by ElevenLabs.
 4. In the ElevenLabs Agent's LLM settings, choose Custom LLM:
@@ -29,9 +30,21 @@ ElevenLabs requires a streaming Server-Sent Events response for Custom LLM integ
 5. Configure the ElevenLabs agent's phone/SIP channel. Configure its native transfer_to_number system tool for approved staff numbers, then place a real test call and verify the transfer reaches the intended person.
 6. Only after that test should ELEVENLABS_TRANSFER_CONFIGURED=true be set. This flag is a release assertion, not a substitute for testing.
 
+## Allowlisted AEGIS webhook tools
+
+Configure each webhook tool with POST, a JSON body, and Authorization: Bearer ELEVENLABS_TOOLS_API_KEY. Only these tools are currently exposed:
+
+- list_services: no body parameters.
+- check_availability: service_id, window_start, window_end, tz; optional location_id and provider_id.
+- search_faq: query; optional language.
+- list_locations: no body parameters.
+- book_appointment: service_id, start_iso, contact.name, contact.returning; optional contact.email, notes, location_id and provider_id. Also bind caller_phone to the ElevenLabs system variable system__caller_id. The server replaces contact.phone with this platform-provided caller number.
+
+Existing appointment lookup, rescheduling, cancellation, contact enumeration, waitlist enumeration, intake and CRM mutation are intentionally not exposed to ElevenLabs yet. Caller ID alone is not treated as proof of identity for accessing existing records.
+
 ## Security and limitations
 
-- The gateway uses a dedicated 32+ character bearer secret, not the general AEGIS admin API key.
+- The LLM and tools gateways each use a separate 32+ character bearer secret, not the general AEGIS admin API key.
 - Requests must name the configured model and include a bounded messages array. The gateway overwrites the stream setting to true.
 - Requests to any other model are rejected; this prevents accidental use of a paid model through this gateway.
 - The gateway does not yet provide tenant-specific tool authorization or caller identity. Do not attach sensitive booking, waitlist, ticket or intake webhook tools until their identity and authorization flow is implemented.

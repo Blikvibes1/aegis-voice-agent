@@ -13,6 +13,7 @@ function isPublic(path: string): boolean {
     "/elevenlabs/v1/chat/completions",
   ].includes(path)) return true;
   // HTML shells — data still requires API key via X-Api-Key from the page
+  if (path.startsWith("/elevenlabs/tools/")) return true;
   if (path === "/admin/dashboard" || path === "/app" || path === "/app/") return true;
   return false;
 }
