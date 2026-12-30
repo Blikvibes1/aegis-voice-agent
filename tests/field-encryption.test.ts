@@ -24,7 +24,12 @@ assert.equal(first.decrypt(encryptedA, aad), plaintext);
 assert.throws(() => first.decrypt(encryptedA, "appointments.contact_phone:apt_1"), /authentication_failed/);
 assert.throws(() => first.decrypt(plaintext, aad), /plaintext_value_requires_migration/);
 
-const tampered = encryptedA.slice(0, -1) + (encryptedA.endsWith("A") ? "B" : "A");
+// Change an authentication-tag byte, not the final base64url character:
+// the final character can contain unused padding bits and decode identically.
+const envelopeParts = encryptedA.split(":");
+const tag = envelopeParts[4]!;
+envelopeParts[4] = (tag[0] === "A" ? "B" : "A") + tag.slice(1);
+const tampered = envelopeParts.join(":");
 assert.throws(() => first.decrypt(tampered, aad), /authentication_failed/);
 
 const rotated = createFieldEncryption({
