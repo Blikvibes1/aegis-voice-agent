@@ -22,6 +22,7 @@ const created = crm.upsertContactService({
   fields: { source: "web" },
 });
 assert.ok(created.contact.id);
+assert.equal("phone_digits" in created.contact, false);
 
 const found = crm.findContact({ phone: "+1 (555) 111-2222" });
 assert.ok(found.contact);
