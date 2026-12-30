@@ -64,6 +64,7 @@ export async function createDepositLink(appointment_id: string): Promise<
           "Content-Type": "application/x-www-form-urlencoded",
         },
         body: params.toString(),
+        signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) {
         logger.error("stripe session failed", {
