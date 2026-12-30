@@ -15,30 +15,36 @@ function migrate(database: DatabaseSync): void {
     ).map((c) => c.name);
 
   const ensureCol = (table: string, col: string, defSql: string) => {
-    try {
-      if (!cols(table).includes(col)) {
-        database.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${defSql}`);
-      }
-    } catch {
-      /* table may not exist yet */
+    if (!cols(table).includes(col)) {
+      database.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${defSql}`);
     }
   };
 
-  ensureCol("contacts", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
-  ensureCol("contacts", "preferred_language", "TEXT DEFAULT 'en'");
-  ensureCol("appointments", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
-  ensureCol("appointments", "location_id", "TEXT");
-  ensureCol("appointments", "provider_id", "TEXT");
-  ensureCol("appointments", "reminder_sent_at", "TEXT");
-  ensureCol("appointments", "confirm_sent_at", "TEXT");
-  ensureCol("appointments", "confirmed_at", "TEXT");
-  ensureCol("appointments", "review_sent_at", "TEXT");
-  ensureCol("appointments", "external_event_id", "TEXT");
-  ensureCol("appointments", "deposit_status", "TEXT");
-  ensureCol("appointments", "deposit_url", "TEXT");
-  ensureCol("crm_events", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
-  ensureCol("sessions", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
-  ensureCol("audit_log", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
+  // The schema is created before this migration runs. Migration failures must
+  // surface instead of being silently ignored, and the column changes must be
+  // applied atomically so a restart cannot leave a partially migrated DB.
+  database.exec("BEGIN IMMEDIATE;");
+  try {
+    ensureCol("contacts", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
+    ensureCol("contacts", "preferred_language", "TEXT DEFAULT 'en'");
+    ensureCol("appointments", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
+    ensureCol("appointments", "location_id", "TEXT");
+    ensureCol("appointments", "provider_id", "TEXT");
+    ensureCol("appointments", "reminder_sent_at", "TEXT");
+    ensureCol("appointments", "confirm_sent_at", "TEXT");
+    ensureCol("appointments", "confirmed_at", "TEXT");
+    ensureCol("appointments", "review_sent_at", "TEXT");
+    ensureCol("appointments", "external_event_id", "TEXT");
+    ensureCol("appointments", "deposit_status", "TEXT");
+    ensureCol("appointments", "deposit_url", "TEXT");
+    ensureCol("crm_events", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
+    ensureCol("sessions", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
+    ensureCol("audit_log", "tenant_id", "TEXT NOT NULL DEFAULT 'northline'");
+    database.exec("COMMIT;");
+  } catch (err) {
+    database.exec("ROLLBACK;");
+    throw err;
+  }
 }
 
 export function getDb(): DatabaseSync {
