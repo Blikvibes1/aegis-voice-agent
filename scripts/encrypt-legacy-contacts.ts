@@ -44,7 +44,10 @@ try {
       );
       for (const row of rows) {
         const phonePlain = plaintext(row.phone, `contacts.phone:${row.id}`)!;
+        const namePlain = plaintext(row.name, `contacts.name:${row.id}`)!;
         const emailPlain = plaintext(row.email, `contacts.email:${row.id}`);
+        const tagsPlain = plaintext(row.tags, `contacts.tags:${row.id}`)!;
+        const fieldsPlain = plaintext(row.fields, `contacts.fields:${row.id}`)!;
         const phoneDigits = phonePlain.replace(/[^0-9]/g, "");
         const emailNormalized = emailPlain?.trim().toLowerCase() ?? null;
         const expectedPhoneLookup = encryption.blindIndex(phoneDigits);
@@ -61,11 +64,11 @@ try {
           update.run(
             encrypted(phonePlain, `contacts.phone:${row.id}`),
             encryption.blindIndex(phoneDigits),
-            encrypted(plaintext(row.name, `contacts.name:${row.id}`)!, `contacts.name:${row.id}`),
+            encrypted(namePlain, `contacts.name:${row.id}`),
             emailPlain === null ? null : encrypted(emailPlain, `contacts.email:${row.id}`),
             emailNormalized === null ? null : encryption.blindIndex(emailNormalized),
-            encrypted(plaintext(row.tags, `contacts.tags:${row.id}`)!, `contacts.tags:${row.id}`),
-            encrypted(plaintext(row.fields, `contacts.fields:${row.id}`)!, `contacts.fields:${row.id}`),
+            encrypted(tagsPlain, `contacts.tags:${row.id}`),
+            encrypted(fieldsPlain, `contacts.fields:${row.id}`),
             row.id
           );
         }
@@ -79,7 +82,7 @@ try {
     cursor = rows[rows.length - 1]!.id;
   }
   // Migrate appointment and waitlist PII with row/column-bound associated data.
-  async function migratePhoneTable(table: "appointments" | "waitlist") {
+  function migratePhoneTable(table: "appointments" | "waitlist") {
     let tableCursor = "";
     let tableScanned = 0;
     let tableChanged = 0;
@@ -136,8 +139,8 @@ try {
     }
     return { scanned: tableScanned, changed: tableChanged };
   }
-  const appointmentMigration = await migratePhoneTable("appointments");
-  const waitlistMigration = await migratePhoneTable("waitlist");
+  const appointmentMigration = migratePhoneTable("appointments");
+  const waitlistMigration = migratePhoneTable("waitlist");
   console.log(JSON.stringify({
     mode: apply ? "apply" : "dry-run",
     contacts: { scanned, rows_needing_migration: changed },
