@@ -14,6 +14,7 @@ import {
   markWaitlistBooked,
   resetWaitlistOffer,
   cancelWaitlist,
+  findWaitlistById,
 } from "../src/db/waitlist.js";
 
 process.env.OPENAI_API_KEY = "test-key";
@@ -112,6 +113,21 @@ const active = addToWaitlist({
   contact_phone: "+15559876543",
   service_id: "new_patient",
 });
+assert.deepEqual(
+  await handleTool("leave_waitlist", { waitlist_id: active.id }, { callerPhone: "+4415559876543" }),
+  { ok: false, error: "not_found" },
+  "a caller with matching trailing digits but a different country code cannot cancel another caller’s waitlist entry"
+);
+assert.deepEqual(
+  await handleTool("list_waitlist", {}, { callerPhone: "+15559876543" }),
+  { ok: false, error: "forbidden" },
+  "untrusted callers cannot enumerate the waitlist"
+);
+assert.deepEqual(
+  await handleTool("create_ticket", { subject: "Callback", body: "Please call back" }),
+  { ok: false, error: "caller_identity_unverified" },
+  "unverified callers cannot create tickets"
+);
 assert.equal(cancelWaitlist(active.id)?.status, "canceled", "an active entry can be canceled");
 
 closeDb();
