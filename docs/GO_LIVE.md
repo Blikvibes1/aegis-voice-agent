@@ -63,6 +63,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 - [ ] Log drain and host monitoring
 - [ ] Backup SQLite daily and test restoration
 - [ ] Monitor outbound webhook retry/dead-letter status; receivers should deduplicate the stable `X-Aegis-Event-Id` header because delivery is at-least-once
+- [ ] Set `OUTBOUND_WEBHOOK_RETENTION_DAYS` to the approved retention period (default 90 days); delivered/dead-letter history is purged after this period, while queued/retry rows are preserved
 - [ ] Run a single server instance only; its embedded scheduler already runs jobs. Do not also run the standalone jobs worker or additional server replicas until cross-process job/session coordination is implemented
 - [ ] Define data retention and deletion for every stored data category
 
