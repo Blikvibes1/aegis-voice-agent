@@ -58,10 +58,34 @@ export async function requestCallerOtp(input: {
   const now = Date.now();
   const nowText = new Date(now).toISOString();
   const cutoff = new Date(now - OTP_WINDOW_MS).toISOString();
-  const requests = db.prepare(
-    "SELECT COUNT(*) AS count FROM caller_verifications WHERE tenant_id = ? AND phone_lookup = ? AND created_at >= ?"
-  ).get(tenant, phoneLookup, cutoff) as { count: number };
-  if (Number(requests.count) >= MAX_REQUESTS_PER_PHONE) return { ok: false, error: "otp_rate_limited" };
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  const expiresAt = new Date(now + OTP_TTL_MS).toISOString();
+  const id = newId("otp");
+  const codeHash = digest("code", `${tenant}:${input.sessionId}:${phone}:${code}`);
+
+  // The count, invalidation and insert must share one write lock. Otherwise
+  // two app processes can both observe two recent sends and each create a
+  // third/fourth challenge, bypassing the per-phone throttle.
+  db.exec("BEGIN IMMEDIATE;");
+  try {
+    const requests = db.prepare(
+      "SELECT COUNT(*) AS count FROM caller_verifications WHERE tenant_id = ? AND phone_lookup = ? AND created_at >= ?"
+    ).get(tenant, phoneLookup, cutoff) as { count: number };
+    if (Number(requests.count) >= MAX_REQUESTS_PER_PHONE) {
+      db.exec("COMMIT;");
+      return { ok: false, error: "otp_rate_limited" };
+    }
+    db.prepare(
+      "UPDATE caller_verifications SET consumed_at = ? WHERE tenant_id = ? AND session_id = ? AND phone_lookup = ? AND consumed_at IS NULL"
+    ).run(nowText, tenant, input.sessionId, phoneLookup);
+    db.prepare(
+      "INSERT INTO caller_verifications (id, tenant_id, session_id, phone_lookup, code_hash, attempts, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, NULL, ?)"
+    ).run(id, tenant, input.sessionId, phoneLookup, codeHash, expiresAt, nowText);
+    db.exec("COMMIT;");
+  } catch (err) {
+    db.exec("ROLLBACK;");
+    throw err;
+  }
 
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const expiresAt = new Date(now + OTP_TTL_MS).toISOString();
