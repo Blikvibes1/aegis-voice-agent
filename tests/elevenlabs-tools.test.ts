@@ -44,7 +44,8 @@ try {
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + secret },
     body: JSON.stringify({ phone: "+15555550123" }),
   });
-  assert.equal(blocked.status, 403);
+  assert.equal(blocked.status, 200);
+  assert.deepEqual(await blocked.json(), { ok: false, error: "caller_identity_unverified" });
 
   const unverified = await app.request("/tools/book_appointment", {
     method: "POST",
