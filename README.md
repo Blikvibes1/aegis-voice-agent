@@ -12,7 +12,7 @@
 - Waitlist fill on cancel
 - Multi-location + staff routing (service / language / VIP)
 - Deposit-link generation (Stripe or template); payment settlement/reconciliation is not implemented
-- Best-effort outbound webhooks (Zapier/Make); durable retries/idempotency are not implemented
+- Persistent outbound webhook outbox (Zapier/Make) with bounded retries, atomic worker leases and stable delivery IDs; delivery is at-least-once, so receivers should deduplicate by `X-Aegis-Event-Id`
 - Role-based API keys
 - Owner **dashboard** + **test chat** in the browser
 - Jobs: reminders, no-shows, reviews, retention
