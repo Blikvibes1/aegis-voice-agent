@@ -69,6 +69,10 @@ function migrate(database: DatabaseSync): void {
         if (fullDigits) updatePhone.run(fullDigits, row.id);
       }
     }
+    ensureCol("outbound_webhooks", "next_attempt_at", "TEXT");
+    ensureCol("outbound_webhooks", "last_error", "TEXT");
+    ensureCol("outbound_webhooks", "locked_at", "TEXT");
+    ensureCol("outbound_webhooks", "locked_by", "TEXT");
     ensureCol("caller_verifications", "verified_at", "TEXT");
     ensureCol("caller_verifications", "verified_expires_at", "TEXT");
     ensureCol("appointments", "location_id", "TEXT");
