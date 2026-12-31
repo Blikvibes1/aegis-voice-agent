@@ -46,9 +46,8 @@ export async function requestCallerOtp(input: {
   if (phone.length < 7 || phone.length > 15) return { ok: false, error: "invalid_phone" };
   if (!input.sessionId || input.sessionId.length > 128) return { ok: false, error: "invalid_session" };
 
-  let otpSecret: string;
   try {
-    otpSecret = secret();
+    secret();
   } catch {
     return { ok: false, error: "otp_not_configured" };
   }
