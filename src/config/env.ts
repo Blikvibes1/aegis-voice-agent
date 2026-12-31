@@ -68,6 +68,7 @@ const envSchema = z.object({
   DATA_LOOKUP_KEY: z.string().optional(),
   BA_CONTACT_EMAIL: z.string().optional(),
   AUDIT_RETENTION_DAYS: z.coerce.number().int().positive().default(365),
+  OUTBOUND_WEBHOOK_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
   TRANSCRIPT_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
 
   DEFAULT_LANGUAGE: z.enum(["en", "es"]).default("en"),
