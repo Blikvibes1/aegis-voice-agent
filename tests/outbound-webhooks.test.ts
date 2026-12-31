@@ -6,13 +6,14 @@ import { dispatchDueOutboundWebhooks, emitEvent } from "../src/services/events.j
 import { enqueueOutboundWebhook, listOutboundWebhooks } from "../src/db/webhooks-out.js";
 import { runRetentionPurge } from "../src/services/compliance.js";
 
-const keys = ["NODE_ENV", "TENANT_ID", "OUTBOUND_WEBHOOK_URL", "OUTBOUND_WEBHOOK_SECRET"];
+const keys = ["NODE_ENV", "TENANT_ID", "OUTBOUND_WEBHOOK_URL", "OUTBOUND_WEBHOOK_SECRET", "OUTBOUND_WEBHOOK_RETENTION_DAYS"];
 const originalEnv = new Map(keys.map((key) => [key, process.env[key]]));
 for (const key of keys) delete process.env[key];
 process.env.NODE_ENV = "test";
 process.env.TENANT_ID = "northline";
 process.env.OUTBOUND_WEBHOOK_URL = "https://hooks.example.test/events";
 process.env.OUTBOUND_WEBHOOK_SECRET = "outbound-test-secret";
+process.env.OUTBOUND_WEBHOOK_RETENTION_DAYS = "90";
 resetEnvCache();
 setDefaultTenant("northline");
 openMemoryDb();
