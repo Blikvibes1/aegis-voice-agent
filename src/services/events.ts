@@ -88,7 +88,9 @@ async function dispatchOutboundWebhook(id: string): Promise<void> {
 /** Retry due events from the persistent outbox for the active tenant. */
 export async function dispatchDueOutboundWebhooks(limit = 20): Promise<{ attempted: number }> {
   const ids = listDueOutboundWebhookIds(limit);
-  await Promise.all(ids.map((id) => dispatchOutboundWebhook(id)));
+  const results = await Promise.allSettled(ids.map((id) => dispatchOutboundWebhook(id)));
+  const rejected = results.filter((result) => result.status === "rejected").length;
+  if (rejected) logger.error("outbound webhook sweep had unhandled delivery errors", { rejected });
   return { attempted: ids.length };
 }
 
@@ -123,7 +125,7 @@ export async function emitEvent(
     } catch {
       // Do not turn a completed booking into an API failure because a
       // downstream integration or the outbox database is unavailable.
-      logger.error("outbound webhook could not be queued", { event });
+      logger.error("outbound webhook enqueue or immediate dispatch failed", { event });
     }
   }));
 }
