@@ -36,6 +36,7 @@ import { setDefaultTenant, runWithTenantAsync } from "./lib/tenant.js";
 import { runReminders, runNoShowSweep } from "./jobs/reminders.js";
 import { runReviewRequests } from "./jobs/reviews.js";
 import { runRetentionPurge } from "./services/compliance.js";
+import { purgeExpiredCallerVerifications } from "./services/caller-verification.js";
 
 const MAX_BODY = 64 * 1024;
 
@@ -382,6 +383,7 @@ async function main() {
         sweepRateLimitBuckets();
         for (const tid of listTenantIds()) {
           await runWithTenantAsync(tid, async () => {
+            purgeExpiredCallerVerifications();
             await runReminders(24);
             await runNoShowSweep();
             await runReviewRequests();
