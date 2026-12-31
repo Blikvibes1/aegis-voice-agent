@@ -37,6 +37,7 @@ import { runReminders, runNoShowSweep } from "./jobs/reminders.js";
 import { runReviewRequests } from "./jobs/reviews.js";
 import { runRetentionPurge } from "./services/compliance.js";
 import { purgeExpiredCallerVerifications } from "./services/caller-verification.js";
+import { dispatchDueOutboundWebhooks } from "./services/events.js";
 
 const MAX_BODY = 64 * 1024;
 
@@ -384,6 +385,7 @@ async function main() {
         for (const tid of listTenantIds()) {
           await runWithTenantAsync(tid, async () => {
             purgeExpiredCallerVerifications();
+            await dispatchDueOutboundWebhooks(20);
             await runReminders(24);
             await runNoShowSweep();
             await runReviewRequests();
