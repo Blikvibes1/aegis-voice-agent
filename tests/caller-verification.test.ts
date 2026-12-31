@@ -48,6 +48,9 @@ try {
   assert.equal(isCallerVerified("call-A", "+15551234567"), true, "successful OTP creates a live session-bound verification");
   assert.equal(isCallerVerified("call-B", "+15551234567"), false, "verification cannot cross voice sessions");
   assert.equal(isCallerVerified("call-A", "+4415551234567"), false, "verification cannot cross international phone numbers");
+  setDefaultTenant("southridge");
+  assert.equal(isCallerVerified("call-A", "+15551234567"), false, "verification cannot cross tenant boundaries");
+  setDefaultTenant("northline");
   assert.equal(verifyCallerOtp({ sessionId: "call-A", phone: "+15551234567", code: code! }), false,
     "successful OTP is single-use");
 
