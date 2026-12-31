@@ -260,6 +260,8 @@ CREATE TABLE IF NOT EXISTS caller_verifications (
   attempts INTEGER NOT NULL DEFAULT 0,
   expires_at TEXT NOT NULL,
   consumed_at TEXT,
+  verified_at TEXT,
+  verified_expires_at TEXT,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_caller_verifications_lookup
