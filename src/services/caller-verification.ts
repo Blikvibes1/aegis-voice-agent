@@ -88,24 +88,6 @@ export async function requestCallerOtp(input: {
     throw err;
   }
 
-  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  const expiresAt = new Date(now + OTP_TTL_MS).toISOString();
-  const id = newId("otp");
-  const codeHash = digest("code", `${tenant}:${input.sessionId}:${phone}:${code}`);
-
-  db.exec("BEGIN IMMEDIATE;");
-  try {
-    db.prepare(
-      "UPDATE caller_verifications SET consumed_at = ? WHERE tenant_id = ? AND session_id = ? AND phone_lookup = ? AND consumed_at IS NULL"
-    ).run(nowText, tenant, input.sessionId, phoneLookup);
-    db.prepare(
-      "INSERT INTO caller_verifications (id, tenant_id, session_id, phone_lookup, code_hash, attempts, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, NULL, ?)"
-    ).run(id, tenant, input.sessionId, phoneLookup, codeHash, expiresAt, nowText);
-    db.exec("COMMIT;");
-  } catch (err) {
-    db.exec("ROLLBACK;");
-    throw err;
-  }
 
   const sent = await sendSmsRaw(
     input.phone,
