@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { openMemoryDb, closeDb, getDb } from "../src/db/client.js";
+import { listAudit } from "../src/db/audit.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import { resetEnvCache } from "../src/config/env.js";
 import { isCallerVerified, requestCallerOtp, verifyCallerOtp } from "../src/services/caller-verification.js";
@@ -24,6 +25,9 @@ globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
 try {
   const first = await requestCallerOtp({ sessionId: "call-A", phone: "+15551234567" });
   assert.equal(first.ok, true, "configured SMS should deliver an OTP challenge");
+  const smsAudit = listAudit({ action: "messaging.sms_sent" })[0]?.detail as string;
+  assert.equal(smsAudit.includes("15551234567"), false, "OTP destination phone is not written to audit details");
+  assert.equal(smsAudit.includes("recipient_redacted"), true, "OTP delivery audit retains only a redaction marker");
   const message = new URLSearchParams(lastBody).get("Body") || "";
   const code = message.match(/code is (\d{6})/)?.[1];
   assert.ok(code, "SMS contains a six-digit one-time code");
