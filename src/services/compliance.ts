@@ -76,6 +76,7 @@ export function getComplianceReport(): ComplianceReport {
 export function runRetentionPurge(): {
   transcripts: number;
   audit: number;
+  outbound_webhooks: number;
 } {
   const env = getEnv();
   const tenant = getTenantId();
@@ -94,10 +95,19 @@ export function runRetentionPurge(): {
   const a = getDb()
     .prepare(`DELETE FROM audit_log WHERE tenant_id = ? AND created_at < ?`)
     .run(tenant, aCut);
+  const webhookCutoff = new Date(
+    Date.now() - (env.OUTBOUND_WEBHOOK_RETENTION_DAYS ?? 90) * 24 * 3600_000
+  ).toISOString();
+  const w = getDb()
+    .prepare(
+      `DELETE FROM outbound_webhooks WHERE tenant_id = ? AND status IN (?, ?, ?, ?) AND created_at < ?`
+    )
+    .run(tenant, "delivered", "dead_letter", "failed", "error", webhookCutoff);
 
   const result = {
     transcripts: Number(t.changes) || 0,
     audit: Number(a.changes) || 0,
+    outbound_webhooks: Number(w.changes) || 0,
   };
   if (result.transcripts || result.audit) {
     logger.info("retention purge", { ...result, at: nowIso() });
