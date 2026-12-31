@@ -26,12 +26,15 @@ export async function sendSmsRaw(
     return { ok: false, error: "sms_opted_out", mode: "blocked" };
   }
   const env = getEnv();
+  const auditDetails = meta?.kind === "caller_verification"
+    ? { ...meta, recipient_redacted: true }
+    : { to, ...meta };
   if (
     !env.TWILIO_ACCOUNT_SID ||
     !env.TWILIO_AUTH_TOKEN ||
     !env.TWILIO_FROM_NUMBER
   ) {
-    audit("messaging.sms_not_sent", { to, ...meta, reason: "provider_not_configured" });
+    audit("messaging.sms_not_sent", { ...auditDetails, reason: "provider_not_configured" });
     return { ok: false, error: "sms_not_configured", mode: "audit_only" };
   }
 
@@ -55,11 +58,12 @@ export async function sendSmsRaw(
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
-      const text = await res.text();
-      logger.error("twilio send failed", { status: res.status, body: text });
+      // Provider error bodies can echo destination numbers or message content.
+      // Keep only the HTTP status in application logs.
+      logger.error("twilio send failed", { status: res.status });
       return { ok: false, error: "sms_provider_error", mode: "twilio" };
     }
-    audit("messaging.sms_sent", { to, ...meta });
+    audit("messaging.sms_sent", auditDetails);
     return { ok: true, mode: "twilio" };
   } catch (err) {
     logger.error("twilio exception", {
