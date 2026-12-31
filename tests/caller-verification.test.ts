@@ -39,7 +39,8 @@ try {
     "OTP cannot be replayed across voice sessions");
   assert.equal(verifyCallerOtp({ sessionId: "call-A", phone: "+4415551234567", code: code! }), false,
     "OTP cannot be replayed against a different international phone number");
-  assert.equal(verifyCallerOtp({ sessionId: "call-A", phone: "+15551234567", code: "000000" }), false,
+  const wrongCode = code === "000000" ? "000001" : "000000";
+  assert.equal(verifyCallerOtp({ sessionId: "call-A", phone: "+15551234567", code: wrongCode }), false,
     "incorrect OTP is rejected");
   assert.equal(verifyCallerOtp({ sessionId: "call-A", phone: "+15551234567", code: code! }), true,
     "correct OTP verifies the matching session and phone");
@@ -60,7 +61,7 @@ try {
   const lockedCode = (new URLSearchParams(lastBody).get("Body") || "").match(/code is (\d{6})/)?.[1];
   assert.ok(lockedCode);
   for (let i = 0; i < 5; i++) {
-    assert.equal(verifyCallerOtp({ sessionId: "attempt-lock", phone: "+15559876543", code: "999999" }), false);
+    assert.equal(verifyCallerOtp({ sessionId: "attempt-lock", phone: "+15559876543", code: lockedCode === "999999" ? "999998" : "999999" }), false);
   }
   assert.equal(verifyCallerOtp({ sessionId: "attempt-lock", phone: "+15559876543", code: lockedCode! }), false,
     "five failed attempts permanently lock the challenge");
