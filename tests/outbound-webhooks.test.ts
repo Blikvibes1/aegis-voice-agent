@@ -4,6 +4,7 @@ import { resetEnvCache } from "../src/config/env.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import { dispatchDueOutboundWebhooks, emitEvent } from "../src/services/events.js";
 import { enqueueOutboundWebhook, listOutboundWebhooks } from "../src/db/webhooks-out.js";
+import { runRetentionPurge } from "../src/services/compliance.js";
 
 const keys = ["NODE_ENV", "TENANT_ID", "OUTBOUND_WEBHOOK_URL", "OUTBOUND_WEBHOOK_SECRET"];
 const originalEnv = new Map(keys.map((key) => [key, process.env[key]]));
@@ -84,6 +85,19 @@ try {
   await Promise.all([firstWorker, secondWorker]);
   assert.equal(concurrentCalls, 1, "atomic lease prevents two workers from sending the same row concurrently");
   assert.equal(listOutboundWebhooks().find((item) => item.id === concurrentId)?.status, "delivered");
+
+  const pendingId = enqueueOutboundWebhook({
+    event: "call.ended",
+    target_url: "https://hooks.example.test/events",
+    payload: { call_id: "call-pending" },
+  });
+  const old = "2000-01-01T00:00:00.000Z";
+  getDb().prepare("UPDATE outbound_webhooks SET created_at = ? WHERE id IN (?, ?, ?)").run(old, row.id, permanentId, concurrentId);
+  getDb().prepare("UPDATE outbound_webhooks SET created_at = ? WHERE id = ?").run(old, pendingId);
+  const purge = runRetentionPurge();
+  assert.equal(purge.outbound_webhooks, 3, "retention removes old delivered and dead-letter records");
+  assert.equal(listOutboundWebhooks().length, 1, "queued deliveries are preserved regardless of age");
+  assert.equal(listOutboundWebhooks()[0]?.id, pendingId);
 
   console.log("outbound-webhooks.test.ts passed");
 } finally {
