@@ -159,6 +159,10 @@ export async function elevenLabsToolProxy(c: Context) {
   if (protectedTools.has(name) && !callerVerified) {
     return c.json({ ok: false, error: "caller_identity_unverified" }, 200);
   }
+  if (name === "lookup_appointment" && callerPhone) {
+    // Always bind lookup to the verified platform caller, never a model-supplied number.
+    body.phone = callerPhone;
+  }
 
   if (name === "book_appointment") {
     const business = loadBusiness();
