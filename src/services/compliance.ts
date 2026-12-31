@@ -109,7 +109,7 @@ export function runRetentionPurge(): {
     audit: Number(a.changes) || 0,
     outbound_webhooks: Number(w.changes) || 0,
   };
-  if (result.transcripts || result.audit) {
+  if (result.transcripts || result.audit || result.outbound_webhooks) {
     logger.info("retention purge", { ...result, at: nowIso() });
   }
   return result;
