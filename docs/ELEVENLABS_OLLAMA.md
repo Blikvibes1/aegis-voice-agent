@@ -32,15 +32,43 @@ ElevenLabs requires a streaming Server-Sent Events response for Custom LLM integ
 
 ## Allowlisted AEGIS webhook tools
 
-Configure each webhook tool with POST, a JSON body, and Authorization: Bearer ELEVENLABS_TOOLS_API_KEY. Only these tools are currently exposed:
+Configure each webhook tool with POST, a JSON body, and `Authorization: Bearer ELEVENLABS_TOOLS_API_KEY`. The `caller_phone` and `conversation_id` fields below must be bound to ElevenLabs system dynamic variables, not described as parameters for the model to fill:
 
-- list_services: no body parameters.
-- check_availability: service_id, window_start, window_end, tz; optional location_id and provider_id.
-- search_faq: query; optional language.
-- list_locations: no body parameters.
-- book_appointment: service_id, start_iso, contact.name, contact.returning; optional contact.email, notes, location_id and provider_id. Also bind caller_phone to the ElevenLabs system variable system__caller_id. The server replaces contact.phone with this platform-provided caller number.
+- `caller_phone`: `dynamic_variable: system__caller_id`.
+- `conversation_id`: `dynamic_variable: system__conversation_id`.
 
-Existing appointment lookup, rescheduling, cancellation, contact enumeration, waitlist enumeration, intake and CRM mutation are intentionally not exposed to ElevenLabs yet. New appointment booking is also blocked for healthcare/PHI-configured tenants until field-level encryption and protected retention are implemented. Caller ID alone is not treated as proof of identity for accessing existing records. The business-tool gateway is single-tenant only until provider-to-tenant routing is implemented; multi-tenant requests fail closed.
+ElevenLabs supplies `system__conversation_id` as the conversation identifier and `system__caller_id` when a telephony caller number is available. If the caller ID is absent, AEGIS fails closed. Do not substitute `system__user_id`; ElevenLabs documents that it is client-provided and not authentication.
+
+Available tools:
+
+- `list_services`: no body parameters.
+- `check_availability`: `service_id`, `window_start`, `window_end`, `tz`; optional `location_id` and `provider_id`.
+- `search_faq`: `query`; optional `language`.
+- `list_locations`: no body parameters.
+- `book_appointment`: `service_id`, `start_iso`, `contact.name`, `contact.returning`; optional `contact.email`, `notes`, `location_id`, `provider_id`; also include the two system-bound fields. The server replaces `contact.phone` with the platform caller number.
+- `request_caller_verification`: only the two system-bound fields. AEGIS sends a six-digit code by Twilio SMS; the code is never returned by the tool.
+- `verify_caller_verification`: the two system-bound fields plus `code` (a six-digit code spoken by the caller). Successful verification is bound to that tenant, ElevenLabs conversation ID and complete caller phone number for 15 minutes.
+- `lookup_appointment`: the two system-bound fields; no phone parameter is needed. AEGIS uses the platform caller number after OTP verification.
+- `reschedule_appointment`: the two system-bound fields plus `appointment_id` and `new_start_iso`.
+- `cancel_appointment`: the two system-bound fields plus `appointment_id`; optional `reason`.
+- `leave_waitlist`: the two system-bound fields plus `waitlist_id`.
+
+Example webhook `request_body_schema` property definitions (repeat these on every OTP or protected-record tool):
+
+```json
+{
+  "caller_phone": { "type": "string", "dynamic_variable": "system__caller_id" },
+  "conversation_id": { "type": "string", "dynamic_variable": "system__conversation_id" }
+}
+```
+
+For `verify_caller_verification`, add `code` as a model-filled string with a description such as `The six-digit verification code the caller just provided`. For the protected tools, only expose the additional parameters listed above. Never make the phone number or conversation ID model-filled fields.
+
+Existing appointment lookup, rescheduling, cancellation and waitlist removal are now exposed only after a successful OTP in the same conversation and for the same full phone number. The gateway removes the system-bound fields before schema validation and never trusts a caller-supplied phone for lookup. Appointment responses are reduced to operational fields and omit phone, email and free-text notes.
+
+OTP delivery requires `CALLER_OTP_SECRET` (at least 32 characters) and configured Twilio credentials/from-number. The OTP challenge expires after five minutes, permits five verification attempts, and is limited to three sends per phone per 15 minutes. A successful code grants a 15-minute verification window. Twilio SMS charges may apply. Unit tests mock SMS; they do not send real messages.
+
+New appointment booking is still blocked for healthcare/PHI-configured tenants until field-level encryption and protected retention are independently verified. The business-tool gateway remains single-tenant only until provider-to-tenant routing is implemented.
 
 ## Security and limitations
 
