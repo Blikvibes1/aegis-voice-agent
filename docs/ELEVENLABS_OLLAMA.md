@@ -22,6 +22,7 @@ ElevenLabs requires a streaming Server-Sent Events response for Custom LLM integ
    - ELEVENLABS_LLM_API_KEY to a random secret of at least 32 characters
    - ELEVENLABS_TOOLS_API_KEY to a separate random secret of at least 32 characters
    - ELEVENLABS_AGENT_ID after the agent is created
+   - CALLER_OTP_SECRET as a separate random 32+ character secret, plus Twilio credentials/from-number if enabling inbound caller verification
 3. Deploy AEGIS behind HTTPS. Do not expose Ollama's port 11434. Only the AEGIS gateway route should be reachable by ElevenLabs.
 4. In the ElevenLabs Agent's LLM settings, choose Custom LLM:
    - Server URL: https://YOUR_AEGIS_HOST/elevenlabs/v1/chat/completions
@@ -68,7 +69,7 @@ Existing appointment lookup, rescheduling, cancellation and waitlist removal are
 
 OTP delivery requires `CALLER_OTP_SECRET` (at least 32 characters) and configured Twilio credentials/from-number. The OTP challenge expires after five minutes, permits five verification attempts, and is limited to three sends per phone per 15 minutes. A successful code grants a 15-minute verification window. Twilio SMS charges may apply. Unit tests mock SMS; they do not send real messages.
 
-New appointment booking is still blocked for healthcare/PHI-configured tenants until field-level encryption and protected retention are independently verified. The business-tool gateway remains single-tenant only until provider-to-tenant routing is implemented.
+New appointment booking is still blocked for healthcare/PHI-configured tenants until production legacy migration, backup/restore, protected retention, consent and residual data-path reviews are independently verified. The business-tool gateway remains single-tenant only until provider-to-tenant routing is implemented.
 
 ## Required agent prompt behavior for protected records
 
@@ -90,6 +91,6 @@ Do not request OTP for ordinary service, FAQ, location or availability questions
 - The LLM and tools gateways each use a separate 32+ character bearer secret, not the general AEGIS admin API key.
 - Requests must name the configured model and include a bounded messages array. The gateway overwrites the stream setting to true.
 - Requests to any other model are rejected; this prevents accidental use of a paid model through this gateway.
-- The gateway does not yet provide tenant-specific tool authorization or caller identity. Do not attach sensitive booking, waitlist, ticket or intake webhook tools until their identity and authorization flow is implemented.
+- The tool gateway now provides session-bound OTP caller verification for inbound appointment and waitlist actions. It remains single-tenant only; do not attach these tools to a multi-tenant deployment until provider-to-tenant routing is implemented. Ticket and intake tools are not exposed.
 - ElevenLabs Custom LLM is not compatible with ElevenLabs Realtime models. Use the cascaded/custom-LLM agent configuration.
 - This does not make healthcare/PHI processing safe. Existing encryption, retention, consent and payment release blockers still apply.
