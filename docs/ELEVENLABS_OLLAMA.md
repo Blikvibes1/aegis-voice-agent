@@ -37,7 +37,7 @@ Configure each webhook tool with POST, a JSON body, and `Authorization: Bearer E
 - `caller_phone`: `dynamic_variable: system__caller_id`.
 - `conversation_id`: `dynamic_variable: system__conversation_id`.
 
-ElevenLabs supplies `system__conversation_id` as the conversation identifier and `system__caller_id` when a telephony caller number is available. If the caller ID is absent, AEGIS fails closed. Do not substitute `system__user_id`; ElevenLabs documents that it is client-provided and not authentication.
+ElevenLabs supplies `system__conversation_id` as the conversation identifier and `system__caller_id` when a telephony caller number is available. If the caller ID is absent, AEGIS fails closed. Do not substitute `system__user_id`; ElevenLabs documents that it is client-provided and not authentication. These OTP and protected-record tools are for **inbound phone calls only**: on outbound calls, `system__caller_id` is the business number rather than the person being called. Do not attach these tools to outbound agents until direction-aware caller-number resolution is implemented.
 
 Available tools:
 
