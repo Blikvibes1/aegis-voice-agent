@@ -3,6 +3,11 @@ import type { Context } from "hono";
 import { getEnv } from "../config/env.js";
 import { handleTool } from "../tools/handler.js";
 import { loadBusiness } from "../services/business.js";
+import {
+  isCallerVerified,
+  requestCallerOtp,
+  verifyCallerOtp,
+} from "../services/caller-verification.js";
 
 const ALLOWED_TOOLS = new Set([
   "list_services",
@@ -10,10 +15,21 @@ const ALLOWED_TOOLS = new Set([
   "search_faq",
   "list_locations",
   "book_appointment",
+  "request_caller_verification",
+  "verify_caller_verification",
+  "lookup_appointment",
+  "reschedule_appointment",
+  "cancel_appointment",
+  "leave_waitlist",
 ]);
 
 const SAFE_TOOL_ERRORS = new Set([
   "caller_identity_unverified",
+  "otp_not_configured",
+  "otp_rate_limited",
+  "otp_delivery_failed",
+  "invalid_phone",
+  "invalid_session",
   "unknown_service",
   "invalid_start",
   "start_in_past",
@@ -26,8 +42,24 @@ const SAFE_TOOL_ERRORS = new Set([
   "slot_taken",
   "calendar_unavailable",
   "calendar_sync_failed",
+  "not_found",
   "invalid_arguments",
 ]);
+
+function safeAppointment(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object") return null;
+  const appointment = value as Record<string, unknown>;
+  return {
+    id: appointment.id,
+    service_id: appointment.service_id,
+    start_iso: appointment.start_iso,
+    end_iso: appointment.end_iso,
+    status: appointment.status,
+    location_id: appointment.location_id,
+    provider_id: appointment.provider_id,
+    contact_name: appointment.contact_name,
+  };
+}
 
 function sanitizeToolResult(name: string, result: unknown): unknown {
   if (!result || typeof result !== "object") return { ok: false, error: "request_failed" };
@@ -38,19 +70,27 @@ function sanitizeToolResult(name: string, result: unknown): unknown {
       : "request_failed";
     return { ok: false, error };
   }
-  if (name === "book_appointment" && value.ok === true && value.appointment && typeof value.appointment === "object") {
-    const appointment = value.appointment as Record<string, unknown>;
+  if (name === "book_appointment" && value.ok === true && value.appointment) {
+    return { ok: true, appointment: safeAppointment(value.appointment) };
+  }
+  if (name === "lookup_appointment" && Array.isArray(value.appointments)) {
+    return { ok: true, appointments: value.appointments.map(safeAppointment) };
+  }
+  if (["reschedule_appointment", "cancel_appointment"].includes(name) && value.ok === true) {
+    return { ok: true, appointment: safeAppointment(value.appointment) };
+  }
+  if (name === "leave_waitlist" && value.ok === true) {
+    const entry = value.entry && typeof value.entry === "object"
+      ? value.entry as Record<string, unknown>
+      : {};
     return {
       ok: true,
-      appointment: {
-        id: appointment.id,
-        service_id: appointment.service_id,
-        start_iso: appointment.start_iso,
-        end_iso: appointment.end_iso,
-        status: appointment.status,
-        location_id: appointment.location_id,
-        provider_id: appointment.provider_id,
-        contact_name: appointment.contact_name,
+      entry: {
+        id: entry.id,
+        service_id: entry.service_id,
+        status: entry.status,
+        preferred_window_start: entry.preferred_window_start,
+        preferred_window_end: entry.preferred_window_end,
       },
     };
   }
@@ -63,13 +103,19 @@ function secretMatches(provided: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Dedicated ElevenLabs webhook-tool bridge. Sensitive record access is not exposed. */
+function requiredString(value: unknown, maxLength = 128): string | null {
+  return typeof value === "string" && value.length > 0 && value.length <= maxLength
+    ? value
+    : null;
+}
+
+/** Dedicated ElevenLabs webhook-tool bridge. Sensitive actions require a live session OTP. */
 export async function elevenLabsToolProxy(c: Context) {
   const secret = getEnv().ELEVENLABS_TOOLS_API_KEY;
   if (!secret) return c.json({ error: "elevenlabs_tools_gateway_not_configured" }, 503);
 
   const authorization = c.req.header("authorization") || "";
-  const provided = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || "";
+  const provided = authorization.match(/^Bearer\\s+(.+)$/i)?.[1] || "";
   if (!provided || !secretMatches(provided, secret)) return c.json({ error: "unauthorized" }, 401);
 
   const name = c.req.param("name") || "";
@@ -79,9 +125,40 @@ export async function elevenLabsToolProxy(c: Context) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return c.json({ error: "invalid_body" }, 400);
   const body = { ...(raw as Record<string, unknown>) };
 
-  // Bind this parameter to system__caller_id in ElevenLabs; never let the LLM invent it.
-  const callerPhone = typeof body.caller_phone === "string" ? body.caller_phone : undefined;
+  // These values must be bound to ElevenLabs system dynamic variables, not
+  // described as model-filled parameters in the webhook tool definition.
+  const callerPhone = requiredString(body.caller_phone, 32);
+  const sessionId = requiredString(body.conversation_id, 128);
   delete body.caller_phone;
+  delete body.conversation_id;
+
+  if (name === "request_caller_verification" || name === "verify_caller_verification") {
+    if (!callerPhone || !sessionId) {
+      return c.json({ ok: false, error: "caller_identity_unverified" }, 200);
+    }
+    if (name === "request_caller_verification") {
+      const result = await requestCallerOtp({ sessionId, phone: callerPhone });
+      return c.json(result);
+    }
+    const code = requiredString(body.code, 6);
+    delete body.code;
+    if (!code || !/^\\d{6}$/.test(code)) {
+      return c.json({ ok: false, error: "invalid_arguments" }, 200);
+    }
+    const verified = verifyCallerOtp({ sessionId, phone: callerPhone, code });
+    return c.json({ ok: verified, error: verified ? undefined : "caller_identity_unverified" });
+  }
+
+  const callerVerified = Boolean(callerPhone && sessionId && isCallerVerified(sessionId, callerPhone));
+  const protectedTools = new Set([
+    "lookup_appointment",
+    "reschedule_appointment",
+    "cancel_appointment",
+    "leave_waitlist",
+  ]);
+  if (protectedTools.has(name) && !callerVerified) {
+    return c.json({ ok: false, error: "caller_identity_unverified" }, 200);
+  }
 
   if (name === "book_appointment") {
     const business = loadBusiness();
@@ -91,7 +168,7 @@ export async function elevenLabsToolProxy(c: Context) {
     if (Boolean(business.compliance?.phi) || healthcareVertical) {
       return c.json({ ok: false, error: "phi_storage_not_supported" }, 200);
     }
-    if (!callerPhone || callerPhone.replace(/\D/g, "").length < 7) {
+    if (!callerPhone) {
       return c.json({ ok: false, error: "caller_identity_unverified" }, 200);
     }
     const contact = body.contact;
@@ -101,6 +178,9 @@ export async function elevenLabsToolProxy(c: Context) {
     body.contact = { ...(contact as Record<string, unknown>), phone: callerPhone };
   }
 
-  const result = await handleTool(name, body, { callerPhone });
+  const result = await handleTool(name, body, {
+    callerPhone: callerPhone || undefined,
+    callerVerified,
+  });
   return c.json(sanitizeToolResult(name, result));
 }
