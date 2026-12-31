@@ -12,7 +12,7 @@ The following capabilities remain unsupported and must not be represented as wor
 - ElevenLabs native call transfer must be configured and live-tested before it is treated as supported; the AEGIS fallback transfer handler remains unavailable.
 - Verified payment webhook settlement and reconciliation.
 - Provider-to-tenant routing for multi-tenant telephony webhooks.
-- Durable outbound webhook retry/idempotency and cross-process job locking.
+- Cross-process coordination for the general reminder/review/session jobs; webhook delivery itself now uses a persistent SQLite outbox with atomic leases and bounded at-least-once retries.
 
 The go-live checker intentionally fails when these requirements apply. Do not bypass it by changing compliance flags or removing configured transfer/deposit requirements.
 
@@ -62,7 +62,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 
 - [ ] Log drain and host monitoring
 - [ ] Backup SQLite daily and test restoration
-- [ ] Monitor webhook delivery failures; retries are not durable in this build
+- [ ] Monitor outbound webhook retry/dead-letter status; receivers should deduplicate the stable `X-Aegis-Event-Id` header because delivery is at-least-once
 - [ ] Run a single server instance only; its embedded scheduler already runs jobs. Do not also run the standalone jobs worker or additional server replicas until cross-process job/session coordination is implemented
 - [ ] Define data retention and deletion for every stored data category
 
