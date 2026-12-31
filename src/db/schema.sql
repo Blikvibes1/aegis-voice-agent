@@ -156,10 +156,15 @@ CREATE TABLE IF NOT EXISTS outbound_webhooks (
   response_code INTEGER,
   attempts INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
-  delivered_at TEXT
+  delivered_at TEXT,
+  next_attempt_at TEXT,
+  last_error TEXT,
+  locked_at TEXT,
+  locked_by TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_outbound_webhooks_status ON outbound_webhooks(tenant_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_outbound_webhooks_due ON outbound_webhooks(tenant_id, status, next_attempt_at);
 
 CREATE TABLE IF NOT EXISTS api_keys (
   id TEXT PRIMARY KEY,
