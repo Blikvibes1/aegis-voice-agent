@@ -8,6 +8,7 @@ const OTP_TTL_MS = 5 * 60_000;
 const OTP_WINDOW_MS = 15 * 60_000;
 const MAX_REQUESTS_PER_PHONE = 3;
 const MAX_ATTEMPTS = 5;
+const VERIFIED_TTL_MS = 15 * 60_000;
 
 type OtpResult =
   | { ok: true; expires_at: string }
@@ -153,15 +154,34 @@ export function verifyCallerOtp(input: {
         return false;
       }
 
+      const verifiedAt = nowIso();
+      const verifiedUntil = new Date(Date.now() + VERIFIED_TTL_MS).toISOString();
       const consumed = db.prepare(
-        "UPDATE caller_verifications SET consumed_at = ?, attempts = attempts + 1 WHERE id = ? AND consumed_at IS NULL AND attempts < ?"
-      ).run(nowIso(), row.id, MAX_ATTEMPTS);
+        "UPDATE caller_verifications SET consumed_at = ?, attempts = attempts + 1, verified_at = ?, verified_expires_at = ? WHERE id = ? AND consumed_at IS NULL AND attempts < ?"
+      ).run(verifiedAt, verifiedAt, verifiedUntil, row.id, MAX_ATTEMPTS);
       db.exec("COMMIT;");
       return Number(consumed.changes) === 1;
     } catch (err) {
       db.exec("ROLLBACK;");
       throw err;
     }
+  } catch {
+    return false;
+  }
+}
+
+
+/** Returns true only while this exact tenant/session/phone has a live OTP verification. */
+export function isCallerVerified(sessionId: string, phoneInput: string): boolean {
+  const phone = normalizePhone(phoneInput);
+  if (!sessionId || sessionId.length > 128 || phone.length < 7 || phone.length > 15) return false;
+  try {
+    const tenant = getTenantId();
+    const phoneLookup = digest("phone", `${tenant}:${phone}`);
+    const row = getDb().prepare(
+      "SELECT 1 AS verified FROM caller_verifications WHERE tenant_id = ? AND session_id = ? AND phone_lookup = ? AND verified_at IS NOT NULL AND verified_expires_at > ? ORDER BY verified_at DESC LIMIT 1"
+    ).get(tenant, sessionId, phoneLookup, nowIso()) as { verified: number } | undefined;
+    return Boolean(row);
   } catch {
     return false;
   }
