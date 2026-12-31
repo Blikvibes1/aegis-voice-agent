@@ -6,7 +6,7 @@ The current build is **not production-certified for healthcare/PHI workloads**. 
 
 The following capabilities remain unsupported and must not be represented as working:
 
-- Field-level encryption and key management/rotation for patient, appointment, session and intake data.
+- Production PHI release: application-level field encryption now covers mapped fields in 13 tables, but production legacy migration, backup/restore verification, protected retention, key recovery/rotation rehearsal, residual export/log paths and provider processing have not been independently verified.
 - Sensitive intake writes (disabled in the tool handler).
 - Recording notice/consent enforcement in provider call flows.
 - ElevenLabs native call transfer must be configured and live-tested before it is treated as supported; the AEGIS fallback transfer handler remains unavailable.
@@ -23,6 +23,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 - [ ] Strong `API_KEYS` (long random, rotate quarterly)
 - [ ] The configured local Ollama model is available to the application; no hosted LLM key is needed for the default setup
 - [ ] `PUBLIC_BASE_URL=https://your-domain` (HTTPS)
+- [ ] For inbound ElevenLabs caller verification, set a random 32+ character `CALLER_OTP_SECRET` and configure Twilio account SID, auth token and verified from-number; SMS charges may apply
 - [ ] `CORS_ORIGINS` limited to your admin UI only
 - [ ] Persistent volume for `DATABASE_PATH`
 - [ ] Configure `ELEVENLABS_LLM_API_KEY` for the ElevenLabs custom-LLM gateway; if using legacy Vapi, Retell or Twilio webhooks, configure their provider signing secret too
@@ -40,6 +41,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 - [ ] **Transfer**: configure ElevenLabs native transfer_to_number rules for approved staff destinations and complete a real transfer test before setting ELEVENLABS_TRANSFER_CONFIGURED=true
 - [ ] Legacy Vapi, Retell or Twilio webhooks must still have their provider signature secrets configured when used
 - [ ] **SMS**: Twilio from a verified number; review opt-in/opt-out and applicable consent requirements
+- [ ] **Caller verification**: configure the inbound-only OTP webhook tools using `system__caller_id` and `system__conversation_id`; complete a real SMS and protected-record test. Do not use these bindings for outbound calls.
 - [ ] **Email**: `EMAIL_FROM` + Resend or Postmark
 - [ ] **Google Calendar**: calendar shared to service account; test create/update/delete and failure handling
 - [ ] **Payments**: do not require deposits until a verified payment webhook and settlement reconciliation are implemented
@@ -66,7 +68,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 
 ## Explicitly unsupported
 
-- Healthcare/PHI processing without field-level encryption, protected retention and required contractual safeguards.
+- Healthcare/PHI processing until production migration, backup/restore, protected retention, consent, residual data-path review, provider processing and required contractual safeguards are verified.
 - Recording consent enforcement.
 - Direct AEGIS fallback transfer_call handling; ElevenLabs native transfer is supported only after configuration and a successful live test.
 - Payment settlement reconciliation.
