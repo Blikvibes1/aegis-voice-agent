@@ -1,5 +1,11 @@
 import { getEnv } from "../config/env.js";
-import { recordOutboundWebhook } from "../db/webhooks-out.js";
+import { newId } from "../db/client.js";
+import {
+  claimOutboundWebhook,
+  enqueueOutboundWebhook,
+  finishOutboundWebhookAttempt,
+  listDueOutboundWebhookIds,
+} from "../db/webhooks-out.js";
 import { getTenantId } from "../lib/tenant.js";
 import { logger } from "../lib/logger.js";
 
@@ -16,9 +22,80 @@ export type AppEvent =
   | "call.ended"
   | "review.requested";
 
+async function dispatchOutboundWebhook(id: string): Promise<void> {
+  const workerId = newId("whw");
+  const row = claimOutboundWebhook(id, workerId);
+  if (!row) return;
+
+  const env = getEnv();
+  let outcome: {
+    ok: boolean;
+    response_code?: number;
+    error?: string;
+    retryable?: boolean;
+  };
+
+  try {
+    const response = await fetch(row.target_url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "AEGIS-Voice-Agent/2.4",
+        "X-Aegis-Event-Id": row.id,
+        ...(env.OUTBOUND_WEBHOOK_SECRET
+          ? { "X-Aegis-Secret": env.OUTBOUND_WEBHOOK_SECRET }
+          : {}),
+      },
+      body: row.payload,
+      signal: AbortSignal.timeout(10_000),
+    });
+    outcome = {
+      ok: response.ok,
+      response_code: response.status,
+      error: response.ok ? undefined : `http_${response.status}`,
+      // 408/429 and server errors are retryable; other 4xx/3xx responses
+      // are permanent configuration or request failures.
+      retryable: response.status === 408 || response.status === 429 || response.status >= 500,
+    };
+  } catch (err) {
+    outcome = {
+      ok: false,
+      error: err instanceof Error && err.name === "TimeoutError" ? "timeout" : "network_error",
+      retryable: true,
+    };
+  }
+
+  try {
+    const finalized = finishOutboundWebhookAttempt(id, workerId, outcome);
+    if (!finalized) {
+      logger.warn("outbound webhook lease lost before completion", { event: row.event, delivery_id: id });
+      return;
+    }
+    if (!outcome.ok) {
+      logger.warn("outbound webhook delivery deferred", {
+        event: row.event,
+        delivery_id: id,
+        status: outcome.response_code,
+        error: outcome.error,
+      });
+    }
+  } catch {
+    // The lease expires automatically; a later worker safely retries the row.
+    logger.error("outbound webhook result could not be persisted", { event: row.event, delivery_id: id });
+  }
+}
+
+/** Retry due events from the persistent outbox for the active tenant. */
+export async function dispatchDueOutboundWebhooks(limit = 20): Promise<{ attempted: number }> {
+  const ids = listDueOutboundWebhookIds(limit);
+  await Promise.all(ids.map((id) => dispatchOutboundWebhook(id)));
+  return { attempted: ids.length };
+}
+
 /**
- * Fan-out domain events to configured outbound webhook URL(s).
- * OUTBOUND_WEBHOOK_URL can be a single URL or comma-separated list (Zapier/Make).
+ * Persist each target delivery before attempting it. Failed attempts remain in
+ * SQLite and are retried by the tenant maintenance worker. X-Aegis-Event-Id
+ * is stable across retries so receivers can implement idempotent processing.
  */
 export async function emitEvent(
   event: AppEvent,
@@ -39,50 +116,14 @@ export async function emitEvent(
     data: payload,
   };
 
-  await Promise.all(
-    urls.map(async (url) => {
-      try {
-        const res = await fetch(url, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "User-Agent": "AEGIS-Voice-Agent/2.4",
-            ...(env.OUTBOUND_WEBHOOK_SECRET
-              ? { "X-Aegis-Secret": env.OUTBOUND_WEBHOOK_SECRET }
-              : {}),
-          },
-          body: JSON.stringify(body),
-          // Bound each target independently; parallel fan-out avoids N×timeout latency.
-          signal: AbortSignal.timeout(10_000),
-        });
-        recordOutboundWebhook({
-          event,
-          target_url: url,
-          payload: body,
-          status: res.ok ? "delivered" : "failed",
-          response_code: res.status,
-          delivered: res.ok,
-        });
-        if (!res.ok) {
-          logger.warn("outbound webhook non-2xx", {
-            event,
-            status: res.status,
-            url,
-          });
-        }
-      } catch (err) {
-        recordOutboundWebhook({
-          event,
-          target_url: url,
-          payload: body,
-          status: "error",
-          attempts: 1,
-        });
-        logger.error("outbound webhook failed", {
-          event,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    })
-  );
+  await Promise.all(urls.map(async (url) => {
+    try {
+      const id = enqueueOutboundWebhook({ event, target_url: url, payload: body });
+      await dispatchOutboundWebhook(id);
+    } catch {
+      // Do not turn a completed booking into an API failure because a
+      // downstream integration or the outbox database is unavailable.
+      logger.error("outbound webhook could not be queued", { event });
+    }
+  }));
 }
