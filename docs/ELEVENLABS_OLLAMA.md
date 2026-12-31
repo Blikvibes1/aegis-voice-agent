@@ -70,6 +70,21 @@ OTP delivery requires `CALLER_OTP_SECRET` (at least 32 characters) and configure
 
 New appointment booking is still blocked for healthcare/PHI-configured tenants until field-level encryption and protected retention are independently verified. The business-tool gateway remains single-tenant only until provider-to-tenant routing is implemented.
 
+## Required agent prompt behavior for protected records
+
+Add an instruction equivalent to the following to the ElevenLabs agent prompt:
+
+```text
+Before looking up, rescheduling or canceling an existing appointment, or removing a caller from the waitlist:
+1. Call request_caller_verification once for this conversation.
+2. Tell the caller that a six-digit verification code has been sent to their incoming-call phone number.
+3. Ask the caller to provide the code, then call verify_caller_verification with that code.
+4. Proceed only when the verification tool returns ok=true. If delivery or verification fails, do not call a protected-record tool; offer a staff callback instead.
+5. Never ask for or accept a different phone number as a substitute for the platform caller number.
+
+Do not request OTP for ordinary service, FAQ, location or availability questions, or for a new booking. Never claim that verification succeeded unless the verify tool returned ok=true.
+```
+
 ## Security and limitations
 
 - The LLM and tools gateways each use a separate 32+ character bearer secret, not the general AEGIS admin API key.
