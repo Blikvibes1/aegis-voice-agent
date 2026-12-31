@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { openMemoryDb, closeDb, getDb } from "../src/db/client.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import { resetEnvCache } from "../src/config/env.js";
-import { requestCallerOtp, verifyCallerOtp } from "../src/services/caller-verification.js";
+import { isCallerVerified, requestCallerOtp, verifyCallerOtp } from "../src/services/caller-verification.js";
 
 process.env.NODE_ENV = "test";
 process.env.TENANT_ID = "northline";
@@ -42,8 +42,12 @@ try {
   const wrongCode = code === "000000" ? "000001" : "000000";
   assert.equal(verifyCallerOtp({ sessionId: "call-A", phone: "+15551234567", code: wrongCode }), false,
     "incorrect OTP is rejected");
+  assert.equal(isCallerVerified("call-A", "+15551234567"), false, "a challenge is not verification until the code is correct");
   assert.equal(verifyCallerOtp({ sessionId: "call-A", phone: "+15551234567", code: code! }), true,
     "correct OTP verifies the matching session and phone");
+  assert.equal(isCallerVerified("call-A", "+15551234567"), true, "successful OTP creates a live session-bound verification");
+  assert.equal(isCallerVerified("call-B", "+15551234567"), false, "verification cannot cross voice sessions");
+  assert.equal(isCallerVerified("call-A", "+4415551234567"), false, "verification cannot cross international phone numbers");
   assert.equal(verifyCallerOtp({ sessionId: "call-A", phone: "+15551234567", code: code! }), false,
     "successful OTP is single-use");
 
