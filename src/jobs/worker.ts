@@ -5,6 +5,7 @@ import { listTenantIds } from "../services/business.js";
 import { runReminders, runNoShowSweep } from "./reminders.js";
 import { runReviewRequests } from "./reviews.js";
 import { runRetentionPurge } from "../services/compliance.js";
+import { dispatchDueOutboundWebhooks } from "../services/events.js";
 import { logger } from "../lib/logger.js";
 
 let tickRunning = false;
@@ -20,6 +21,7 @@ async function tick() {
   try {
     for (const tid of listTenantIds()) {
       await runWithTenantAsync(tid, async () => {
+        await dispatchDueOutboundWebhooks(20);
         await runReminders(24);
         await runNoShowSweep();
         await runReviewRequests();
