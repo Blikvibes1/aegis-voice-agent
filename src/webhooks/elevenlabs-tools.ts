@@ -115,7 +115,7 @@ export async function elevenLabsToolProxy(c: Context) {
   if (!secret) return c.json({ error: "elevenlabs_tools_gateway_not_configured" }, 503);
 
   const authorization = c.req.header("authorization") || "";
-  const provided = authorization.match(/^Bearer\\s+(.+)$/i)?.[1] || "";
+  const provided = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || "";
   if (!provided || !secretMatches(provided, secret)) return c.json({ error: "unauthorized" }, 401);
 
   const name = c.req.param("name") || "";
@@ -142,7 +142,7 @@ export async function elevenLabsToolProxy(c: Context) {
     }
     const code = requiredString(body.code, 6);
     delete body.code;
-    if (!code || !/^\\d{6}$/.test(code)) {
+    if (!code || !/^\d{6}$/.test(code)) {
       return c.json({ ok: false, error: "invalid_arguments" }, 200);
     }
     const verified = verifyCallerOtp({ sessionId, phone: callerPhone, code });
