@@ -168,3 +168,14 @@ export function isCallerVerified(sessionId: string, phoneInput: string): boolean
     return false;
   }
 }
+
+
+/** Remove challenges after their rate-limit window and any verification window have elapsed. */
+export function purgeExpiredCallerVerifications(): number {
+  const now = nowIso();
+  const cutoff = new Date(Date.now() - OTP_WINDOW_MS).toISOString();
+  const result = getDb().prepare(
+    "DELETE FROM caller_verifications WHERE tenant_id = ? AND created_at < ? AND (verified_expires_at IS NULL OR verified_expires_at <= ?)"
+  ).run(getTenantId(), cutoff, now);
+  return Number(result.changes);
+}
