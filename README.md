@@ -55,7 +55,7 @@ docker compose up --build -d
 
 ## Production
 
-See `docs/GO_LIVE.md`. This build is not currently production-certified for healthcare/PHI workloads. Sensitive intake writes are disabled, and healthcare session/contact/appointment data is not field-level encrypted. Do not process PHI with this build.
+See `docs/GO_LIVE.md`. This build is not currently production-certified for healthcare/PHI workloads. Application-level field encryption covers mapped data in 13 tables, but production legacy migration, backup/restore verification, protected retention, consent enforcement, residual export/log review and provider processing have not been verified. Sensitive intake writes remain disabled. Do not process PHI with this build.
 
 Before any production use, you still need:
 
