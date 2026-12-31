@@ -137,14 +137,14 @@ async function main() {
       "phi_storage_supported",
       !phiEnabled,
       phiEnabled
-        ? "BLOCKED: this tenant is configured for PHI or a healthcare vertical; session, contact, and appointment data are not field-level encrypted"
+        ? "BLOCKED: PHI/healthcare use is not released; mapped fields in 13 tables have application-level encryption, but production legacy migration, backup/restore verification, retention, consent, residual export/log paths and provider processing are not verified"
         : "PHI mode disabled for a non-healthcare vertical"
     );
 
     add(
       "intake_storage_supported",
       false,
-      "BLOCKED: intake can contain health and insurance data, but field-level encryption and protected retention are not implemented; intake writes are disabled"
+      "BLOCKED: intake fields have application-level encryption, but sensitive writes remain disabled until production legacy migration, protected retention, consent and residual data-path reviews are verified"
     );
 
     const recordingRequired = Boolean(business.compliance?.recording_notice);
