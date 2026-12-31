@@ -3,7 +3,7 @@ import { openMemoryDb, closeDb, getDb } from "../src/db/client.js";
 import { listAudit } from "../src/db/audit.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import { resetEnvCache } from "../src/config/env.js";
-import { isCallerVerified, requestCallerOtp, verifyCallerOtp } from "../src/services/caller-verification.js";
+import { isCallerVerified, purgeExpiredCallerVerifications, requestCallerOtp, verifyCallerOtp } from "../src/services/caller-verification.js";
 
 process.env.NODE_ENV = "test";
 process.env.TENANT_ID = "northline";
@@ -76,6 +76,11 @@ try {
   }
   assert.equal(verifyCallerOtp({ sessionId: "attempt-lock", phone: "+15559876543", code: lockedCode! }), false,
     "five failed attempts permanently lock the challenge");
+
+  const old = "2000-01-01T00:00:00.000Z";
+  getDb().prepare("UPDATE caller_verifications SET created_at = ?, verified_expires_at = CASE WHEN verified_at IS NULL THEN NULL ELSE ? END").run(old, old);
+  assert.ok(purgeExpiredCallerVerifications() >= 5, "expired challenges are purged after their throttle and verification windows");
+  assert.equal(isCallerVerified("call-A", "+15551234567"), false, "purged verification cannot authorize later calls");
 
   console.log("caller-verification.test.ts passed");
 } finally {
