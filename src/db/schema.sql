@@ -247,3 +247,22 @@ CREATE TABLE IF NOT EXISTS outbound_calls (
 );
 
 CREATE INDEX IF NOT EXISTS idx_outbound_calls_campaign ON outbound_calls(tenant_id, campaign_id, status);
+
+
+-- Short-lived, session-bound caller verification challenges. Only HMAC digests
+-- are persisted; raw OTP values and phone numbers are never stored here.
+CREATE TABLE IF NOT EXISTS caller_verifications (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  phone_lookup TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_caller_verifications_lookup
+  ON caller_verifications(tenant_id, session_id, phone_lookup, created_at);
+CREATE INDEX IF NOT EXISTS idx_caller_verifications_expiry
+  ON caller_verifications(tenant_id, expires_at, consumed_at);
