@@ -5,6 +5,7 @@ import { dispatchDueOutboundWebhooks } from "../services/events.js";
 import { runRetentionPurge } from "../services/compliance.js";
 import { runReminders, runNoShowSweep } from "./reminders.js";
 import { runReviewRequests } from "./reviews.js";
+import { runUnpaidDepositCleanup } from "./deposit-cleanup.js";
 import { logger } from "../lib/logger.js";
 
 async function runLockedJob(name: string, callback: () => Promise<unknown> | unknown): Promise<void> {
@@ -29,4 +30,5 @@ export async function runTenantMaintenance(): Promise<void> {
   await runLockedJob("no-show-sweep", () => runNoShowSweep());
   await runLockedJob("review-requests", () => runReviewRequests());
   await runLockedJob("retention-purge", () => runRetentionPurge());
+  await runLockedJob("unpaid-deposit-cleanup", () => runUnpaidDepositCleanup());
 }
