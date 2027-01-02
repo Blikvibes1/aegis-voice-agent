@@ -34,7 +34,7 @@ export type Appointment = {
   updated_at: string;
 };
 
-type ApptRow = Appointment & { contact_phone_lookup?: string | null };
+type ApptRow = Omit<Appointment, "deposit_required"> & { deposit_required?: number | boolean | null; contact_phone_lookup?: string | null };
 
 function aad(column: string, id: string): string { return `appointments.${column}:${id}`; }
 
