@@ -10,6 +10,7 @@ function isPublic(path: string): boolean {
     "/webhook/twilio/voice",
     "/webhook/twilio/gather",
     "/webhook/twilio/sms",
+    "/webhook/stripe",
     "/elevenlabs/v1/chat/completions",
   ].includes(path)) return true;
   // HTML shells — data still requires API key via X-Api-Key from the page
