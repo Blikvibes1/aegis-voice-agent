@@ -34,6 +34,7 @@ const SAFE_TOOL_ERRORS = new Set([
   "invalid_start",
   "start_in_past",
   "deposit_verification_not_supported",
+  "payment_webhook_not_configured",
   "location_required",
   "unknown_location",
   "unknown_provider",
@@ -71,7 +72,12 @@ function sanitizeToolResult(name: string, result: unknown): unknown {
     return { ok: false, error };
   }
   if (name === "book_appointment" && value.ok === true && value.appointment) {
-    return { ok: true, appointment: safeAppointment(value.appointment) };
+    return {
+      ok: true,
+      appointment: safeAppointment(value.appointment),
+      ...(typeof value.payment_url === "string" ? { payment_url: value.payment_url } : {}),
+      ...(typeof value.deposit_status === "string" ? { deposit_status: value.deposit_status } : {}),
+    };
   }
   if (name === "lookup_appointment" && Array.isArray(value.appointments)) {
     return { ok: true, appointments: value.appointments.map(safeAppointment) };
