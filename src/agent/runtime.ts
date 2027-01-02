@@ -10,6 +10,7 @@ import { getEnv } from "../config/env.js";
 import { loadBusiness } from "../services/business.js";
 import { getSession, saveSession, deleteSession } from "../db/sessions.js";
 import { logger } from "../lib/logger.js";
+import { withDistributedLock } from "../db/distributed-locks.js";
 
 export type ChatMessage = {
   role: "system" | "user" | "assistant" | "tool";
@@ -241,14 +242,22 @@ export async function runSessionTurn(
   sessionLocks.set(storageId, lock);
   await previous;
   try {
-    const existing = getSession(storageId);
-    const prior = (existing?.messages as ChatMessage[]) ?? [];
-    const result = await runTurn(prior, userText, context);
-    saveSession(storageId, result.messages, {
-      last_tool_count: result.toolTrace.length,
-      ended: result.ended,
-    });
-    return result;
+    const locked = await withDistributedLock(
+      `session:${sessionId}`,
+      async () => {
+        const existing = getSession(storageId);
+        const prior = (existing?.messages as ChatMessage[]) ?? [];
+        const result = await runTurn(prior, userText, context);
+        saveSession(storageId, result.messages, {
+          last_tool_count: result.toolTrace.length,
+          ended: result.ended,
+        });
+        return result;
+      },
+      { waitMs: 120_000, leaseMs: 300_000, heartbeatMs: 30_000 }
+    );
+    if (!locked.acquired || !locked.value) throw new Error("session_busy");
+    return locked.value;
   } finally {
     if (sessionLocks.get(storageId) === lock) sessionLocks.delete(storageId);
     release();
