@@ -58,20 +58,20 @@ try {
     contact: { name: "Test Caller", phone: "+15550001111", returning: false },
   });
   assert.equal(booked.ok, true);
-  if (!booked.ok) throw new Error(booked.error);
-  assert.equal(booked.deposit_status, "pending");
-  assert.equal(booked.payment_url, "https://checkout.stripe.test/session/001");
-  assert.equal(booked.appointment.deposit_status, "pending");
-  assert.equal(booked.appointment.deposit_session_id, "cs_test_aegis_001");
-  assert.equal(booked.appointment.deposit_amount_cents, 5000);
-  assert.equal(booked.appointment.deposit_currency, "usd");
+  const bookedSuccess = booked as Extract<Awaited<ReturnType<typeof bookAppointment>>, { ok: true }>;
+  assert.equal(bookedSuccess.deposit_status, "pending");
+  assert.equal(bookedSuccess.payment_url, "https://checkout.stripe.test/session/001");
+  assert.equal(bookedSuccess.appointment.deposit_status, "pending");
+  assert.equal(bookedSuccess.appointment.deposit_session_id, "cs_test_aegis_001");
+  assert.equal(bookedSuccess.appointment.deposit_amount_cents, 5000);
+  assert.equal(bookedSuccess.appointment.deposit_currency, "usd");
   assert.equal(stripeRequests, 1);
 
-  const existing = await createDepositLink(booked.appointment.id);
+  const existing = await createDepositLink(bookedSuccess.appointment.id);
   assert.equal(existing.ok, true);
-  if (!existing.ok) throw new Error(existing.error);
-  assert.equal(existing.mode, "existing");
-  assert.equal(existing.url, booked.payment_url);
+  const existingSuccess = existing as Extract<Awaited<ReturnType<typeof createDepositLink>>, { ok: true }>;
+  assert.equal(existingSuccess.mode, "existing");
+  assert.equal(existingSuccess.url, bookedSuccess.payment_url);
   assert.equal(stripeRequests, 1, "a pending appointment reuses its existing Checkout session");
 
   console.log("payments.test.ts passed");
