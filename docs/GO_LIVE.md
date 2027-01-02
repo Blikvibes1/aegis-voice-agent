@@ -10,7 +10,7 @@ The following release limitations remain and must not be represented as fully su
 - Sensitive intake writes (disabled in the tool handler).
 - Recording consent is enforced for the Twilio inbound voice bridge before AEGIS processes caller speech. ElevenLabs platform recording remains outside AEGIS control; disable ElevenLabs recording unless its own provider-side consent flow is configured and live-tested. Other providers are not covered by the Twilio gate.
 - ElevenLabs native call transfer must be configured and live-tested before it is treated as supported; the AEGIS fallback transfer handler remains unavailable.
-- Verified payment webhook settlement and reconciliation.
+- Live Stripe settlement and refund reconciliation still require staging verification; the signed, idempotent Checkout webhook is implemented, but no real Stripe payment has been processed.
 - Provider-to-tenant routing for multi-tenant telephony webhooks.
 - SQLite-backed leases now coordinate session turns and scheduled reminder/review/retention jobs across processes sharing the same local database file. Multi-host coordination and SQLite on network filesystems are not supported; use a single host/local persistent volume.
 
@@ -45,7 +45,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 - [ ] **Caller verification**: configure the inbound-only OTP webhook tools using `system__caller_id` and `system__conversation_id`; complete a real SMS and protected-record test. Do not use these bindings for outbound calls.
 - [ ] **Email**: `EMAIL_FROM` + Resend or Postmark
 - [ ] **Google Calendar**: calendar shared to service account; test create/update/delete and failure handling
-- [ ] **Payments**: do not require deposits until a verified payment webhook and settlement reconciliation are implemented
+- [ ] **Payments**: for required deposits configure both `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`; point Stripe Checkout events to `POST /webhook/stripe`; test paid, unpaid, failed, expired, duplicate and amount/currency-mismatch events in staging. Static payment-link templates do not verify settlement.
 - [ ] **Human handoff**: configure only approved staff destinations in ElevenLabs native transfer; retain a successful live transfer test before setting ELEVENLABS_TRANSFER_CONFIGURED=true
 
 ## 4. Verification
@@ -73,6 +73,6 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 - Healthcare/PHI processing until production migration, backup/restore, protected retention, consent, residual data-path review, provider processing and required contractual safeguards are verified.
 - ElevenLabs platform recording consent enforcement; keep recording disabled until provider-side consent is separately configured and live-tested. Twilio inbound AEGIS call processing is gated by DTMF consent, but this does not control external Twilio Console recording policies or other providers.
 - Direct AEGIS fallback transfer_call handling; ElevenLabs native transfer is supported only after configuration and a successful live test.
-- Payment settlement reconciliation.
+- Refund processing/reconciliation for deposit-paid appointments. AEGIS currently blocks cancellation of a paid-deposit appointment until a refund workflow is implemented.
 - Multi-tenant telephony routing.
 - Outbound campaign dispatch.
