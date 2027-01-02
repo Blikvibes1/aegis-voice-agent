@@ -99,4 +99,4 @@ The ElevenLabs Custom LLM gateway does not control ElevenLabs' platform recordin
 - Requests to any other model are rejected; this prevents accidental use of a paid model through this gateway.
 - The tool gateway now provides session-bound OTP caller verification for inbound appointment and waitlist actions. It remains single-tenant only; do not attach these tools to a multi-tenant deployment until provider-to-tenant routing is implemented. Ticket and intake tools are not exposed.
 - ElevenLabs Custom LLM is not compatible with ElevenLabs Realtime models. Use the cascaded/custom-LLM agent configuration.
-- This does not make healthcare/PHI processing safe. Existing encryption, retention, provider-side recording consent and payment release blockers still apply.
+- This does not make healthcare/PHI processing safe. Existing encryption, retention and provider-side recording consent blockers remain. Stripe deposit settlement has a signed webhook implementation but still needs live staging verification; paid-deposit refunds are not supported.
