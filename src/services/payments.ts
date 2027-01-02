@@ -10,7 +10,7 @@ import { logger } from "../lib/logger.js";
  * or a static PAYMENT_LINK_TEMPLATE with {appointment_id} placeholder.
  */
 export async function createDepositLink(appointment_id: string): Promise<
-  | { ok: true; url: string; mode: string }
+  | { ok: true; url: string; mode: string; session_id?: string }
   | { ok: false; error: string }
 > {
   const appt = findAppointmentById(appointment_id);
@@ -90,7 +90,7 @@ export async function createDepositLink(appointment_id: string): Promise<
         currency,
       });
       audit("payment.deposit_link", { appointment_id, mode: "stripe" });
-      return { ok: true, url: data.url, mode: "stripe" };
+      return { ok: true, url: data.url, mode: "stripe", session_id: data.id };
     } catch (err) {
       logger.error("stripe exception", {
         error: err instanceof Error ? err.message : String(err),
@@ -100,4 +100,22 @@ export async function createDepositLink(appointment_id: string): Promise<
   }
 
   return { ok: false, error: depositRequired ? "payment_webhook_not_configured" : "payments_not_configured" };
+}
+/** Expire an undisclosed Checkout session if a later booking step fails. */
+export async function expireDepositSession(sessionId: string): Promise<boolean> {
+  const secret = getEnv().STRIPE_SECRET_KEY;
+  if (!secret || !sessionId) return false;
+  try {
+    const response = await fetch(
+      `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${secret}` },
+        signal: AbortSignal.timeout(10_000),
+      }
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
