@@ -64,6 +64,7 @@ function safeAppointment(value: unknown): Record<string, unknown> | null {
     end_iso: appointment.end_iso,
     status: appointment.status,
     deposit_status: appointment.deposit_status ?? null,
+    deposit_required: Boolean(appointment.deposit_required),
     location_id: appointment.location_id,
     provider_id: appointment.provider_id,
     contact_name: appointment.contact_name,
