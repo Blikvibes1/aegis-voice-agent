@@ -15,6 +15,7 @@
 - Persistent outbound webhook outbox (Zapier/Make) with bounded retries, atomic worker leases and stable delivery IDs; delivery is at-least-once, so receivers should deduplicate by `X-Aegis-Event-Id`
 - Role-based API keys
 - Owner **dashboard** + **test chat** in the browser
+- Twilio inbound recording disclosure with explicit DTMF consent gate before AEGIS processes speech (provider-level recording settings remain separate)
 - Jobs: reminders, no-shows, reviews, retention
 - Docker, CI, eval harness, go-live checklist
 
@@ -55,7 +56,7 @@ docker compose up --build -d
 
 ## Production
 
-See `docs/GO_LIVE.md`. This build is not currently production-certified for healthcare/PHI workloads. Application-level field encryption covers mapped data in 13 tables, but production legacy migration, backup/restore verification, protected retention, consent enforcement, residual export/log review and provider processing have not been verified. Sensitive intake writes remain disabled. Do not process PHI with this build.
+See `docs/GO_LIVE.md`. This build is not currently production-certified for healthcare/PHI workloads. Application-level field encryption covers mapped data in 13 tables, but production legacy migration, backup/restore verification, protected retention, provider-side recording consent (ElevenLabs recording must remain disabled until independently configured), residual export/log review and provider processing have not been verified. Sensitive intake writes remain disabled. Do not process PHI with this build.
 
 Before any production use, you still need:
 
