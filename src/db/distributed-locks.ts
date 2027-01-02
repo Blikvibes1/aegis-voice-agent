@@ -11,7 +11,7 @@ export type DistributedLockOptions = {
   heartbeatMs?: number;
 };
 
-function tryAcquire(key: string, owner: string, leaseMs: number): boolean {
+function tryAcquire(tenantId: string, key: string, owner: string, leaseMs: number): boolean {
   const now = nowIso();
   const expiresAt = new Date(Date.now() + leaseMs).toISOString();
   const result = getDb().prepare(
@@ -22,24 +22,24 @@ function tryAcquire(key: string, owner: string, leaseMs: number): boolean {
        expires_at = excluded.expires_at,
        updated_at = excluded.updated_at
      WHERE distributed_locks.expires_at <= excluded.updated_at`
-  ).run(getTenantId(), key, owner, expiresAt, now);
+  ).run(tenantId, key, owner, expiresAt, now);
   return Number(result.changes) === 1;
 }
 
-function renew(key: string, owner: string, leaseMs: number): boolean {
+function renew(tenantId: string, key: string, owner: string, leaseMs: number): boolean {
   const now = nowIso();
   const result = getDb().prepare(
     `UPDATE distributed_locks
        SET expires_at = ?, updated_at = ?
      WHERE tenant_id = ? AND lock_key = ? AND owner = ?`
-  ).run(new Date(Date.now() + leaseMs).toISOString(), now, getTenantId(), key, owner);
+  ).run(new Date(Date.now() + leaseMs).toISOString(), now, tenantId, key, owner);
   return Number(result.changes) === 1;
 }
 
-function release(key: string, owner: string): void {
+function release(tenantId: string, key: string, owner: string): void {
   getDb().prepare(
     "DELETE FROM distributed_locks WHERE tenant_id = ? AND lock_key = ? AND owner = ?"
-  ).run(getTenantId(), key, owner);
+  ).run(tenantId, key, owner);
 }
 
 /**
@@ -58,11 +58,12 @@ export async function withDistributedLock<T>(
   const leaseMs = Math.max(30_000, options.leaseMs ?? 120_000);
   const heartbeatMs = Math.max(5_000, Math.min(options.heartbeatMs ?? 20_000, Math.floor(leaseMs / 3)));
   const owner = randomUUID();
+  const tenantId = getTenantId();
   const deadline = Date.now() + waitMs;
 
   let acquired = false;
   do {
-    acquired = tryAcquire(lockKey, owner, leaseMs);
+    acquired = tryAcquire(tenantId, lockKey, owner, leaseMs);
     if (acquired) break;
     if (Date.now() >= deadline) return { acquired: false };
     await new Promise((resolve) => setTimeout(resolve, Math.min(100, Math.max(1, deadline - Date.now()))));
@@ -71,7 +72,7 @@ export async function withDistributedLock<T>(
   let leaseLost = false;
   const heartbeat = setInterval(() => {
     try {
-      if (!renew(lockKey, owner, leaseMs)) leaseLost = true;
+      if (!renew(tenantId, lockKey, owner, leaseMs)) leaseLost = true;
     } catch {
       leaseLost = true;
     }
@@ -84,6 +85,6 @@ export async function withDistributedLock<T>(
     return { acquired: true, value };
   } finally {
     clearInterval(heartbeat);
-    release(lockKey, owner);
+    release(tenantId, lockKey, owner);
   }
 }
