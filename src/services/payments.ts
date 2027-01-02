@@ -14,7 +14,9 @@ export async function createDepositLink(appointment_id: string): Promise<
   | { ok: false; error: string }
 > {
   const appt = findAppointmentById(appointment_id);
-  if (!appt) return { ok: false, error: "not_found" };
+  if (!appt || !["booked", "confirmed"].includes(appt.status)) {
+    return { ok: false, error: "not_found" };
+  }
   const env = getEnv();
   const business = loadBusiness() as ReturnType<typeof loadBusiness> & {
     payments?: { deposit_amount_cents?: number; stripe_price_id?: string; currency?: string };
