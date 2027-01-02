@@ -84,6 +84,10 @@ function migrate(database: DatabaseSync): void {
     ensureCol("appointments", "external_event_id", "TEXT");
     ensureCol("appointments", "deposit_status", "TEXT");
     ensureCol("appointments", "deposit_url", "TEXT");
+    ensureCol("appointments", "deposit_session_id", "TEXT");
+    ensureCol("appointments", "deposit_paid_at", "TEXT");
+    ensureCol("appointments", "deposit_amount_cents", "INTEGER");
+    ensureCol("appointments", "deposit_currency", "TEXT");
     database.exec("COMMIT;");
   } catch (err) {
     database.exec("ROLLBACK;");
