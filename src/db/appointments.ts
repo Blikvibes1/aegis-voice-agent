@@ -407,6 +407,15 @@ export function markReviewSent(appointmentId: string): void {
     .run(nowIso(), nowIso(), appointmentId, getTenantId());
 }
 
+export function markDepositExpiredIfPending(appointmentId: string, sessionId: string): boolean {
+  const result = getDb().prepare(
+    `UPDATE appointments
+        SET deposit_status = 'expired', updated_at = ?
+      WHERE id = ? AND tenant_id = ? AND deposit_session_id = ? AND deposit_status = 'pending'`
+  ).run(nowIso(), appointmentId, getTenantId(), sessionId);
+  return Number(result.changes) === 1;
+}
+
 export function setDepositInfo(
   appointmentId: string,
   status: string,
