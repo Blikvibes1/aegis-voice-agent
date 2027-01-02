@@ -132,6 +132,7 @@ export function createAppointment(input: {
   notes?: string;
   location_id?: string;
   provider_id?: string;
+  deposit_required?: boolean;
 }): Appointment {
   const database = getDb();
   // Serialize the conflict check and insert across processes. Without an
@@ -153,8 +154,8 @@ export function createAppointment(input: {
       .prepare(
         `INSERT INTO appointments
          (id, tenant_id, service_id, start_iso, end_iso, contact_id, contact_name, contact_phone, contact_phone_lookup,
-          contact_email, notes, location_id, provider_id, status, reminder_sent_at, external_event_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', NULL, NULL, ?, ?)`
+          contact_email, notes, location_id, provider_id, deposit_required, status, reminder_sent_at, external_event_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', NULL, NULL, ?, ?)`
       )
       .run(
         id,
@@ -170,6 +171,7 @@ export function createAppointment(input: {
         stored("notes", input.notes ?? null),
         input.location_id ?? null,
         input.provider_id ?? null,
+        input.deposit_required ? 1 : 0,
         ts,
         ts
       );
