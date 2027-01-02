@@ -1,13 +1,14 @@
 import { strict as assert } from "node:assert";
 import { createHmac } from "node:crypto";
 import { Hono } from "hono";
-import { openMemoryDb, closeDb } from "../src/db/client.js";
+import { openMemoryDb, closeDb, getDb } from "../src/db/client.js";
 import { resetEnvCache } from "../src/config/env.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import { createAppointment, findAppointmentById, setDepositInfo } from "../src/db/appointments.js";
 import { stripeWebhook, verifyStripeSignature } from "../src/webhooks/stripe.js";
 import { cancelAppointment } from "../src/services/calendar.js";
 import { runUnpaidDepositCleanup } from "../src/jobs/deposit-cleanup.js";
+import { runRetentionPurge } from "../src/services/compliance.js";
 
 const secret = "stripe-webhook-test-secret-32-characters";
 const keys = ["NODE_ENV", "TENANT_ID", "STRIPE_WEBHOOK_SECRET", "OUTBOUND_WEBHOOK_URL"];
@@ -181,6 +182,10 @@ try {
   assert.equal(unpaid.status, 200);
   assert.equal(findAppointmentById(unpaidId)?.deposit_status, "pending",
     "checkout completion without payment is not settlement");
+
+  getDb().prepare("UPDATE payment_webhook_events SET processed_at = ?").run("2000-01-01T00:00:00.000Z");
+  const retention = runRetentionPurge();
+  assert.equal(retention.payment_webhook_events, 5, "processed Stripe event IDs follow audit retention");
 
   console.log("stripe-webhook.test.ts passed");
 } finally {
