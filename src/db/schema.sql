@@ -254,6 +254,24 @@ CREATE TABLE IF NOT EXISTS outbound_calls (
 CREATE INDEX IF NOT EXISTS idx_outbound_calls_campaign ON outbound_calls(tenant_id, campaign_id, status);
 
 
+-- Explicit, provider-scoped recording notice decisions. A pending or denied
+-- decision never authorizes transcript/recording persistence or call processing.
+CREATE TABLE IF NOT EXISTS call_consents (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'granted', 'denied')),
+  notice_version TEXT NOT NULL,
+  decided_at TEXT,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (tenant_id, session_id, provider)
+);
+CREATE INDEX IF NOT EXISTS idx_call_consents_expiry
+  ON call_consents(tenant_id, expires_at);
+
 -- Short-lived, session-bound caller verification challenges. Only HMAC digests
 -- are persisted; raw OTP values and phone numbers are never stored here.
 CREATE TABLE IF NOT EXISTS caller_verifications (
