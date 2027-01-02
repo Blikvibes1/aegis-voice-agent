@@ -3,6 +3,7 @@ import {
   markConfirmSent,
 } from "../db/appointments.js";
 import { getEnv } from "../config/env.js";
+import { findContactByPhone } from "../db/contacts.js";
 import { audit } from "../db/audit.js";
 import { logger } from "../lib/logger.js";
 import { loadBusiness } from "./business.js";
@@ -20,14 +21,21 @@ export async function sendSmsRaw(
   body: string,
   meta?: Record<string, unknown>
 ): Promise<{ ok: true; mode: string } | { ok: false; error: string; mode: string }> {
+  const contact = findContactByPhone(to);
+  if (contact?.tags.includes("opted_out")) {
+    return { ok: false, error: "sms_opted_out", mode: "blocked" };
+  }
   const env = getEnv();
+  const auditDetails = meta?.kind === "caller_verification"
+    ? { ...meta, recipient_redacted: true }
+    : { to, ...meta };
   if (
     !env.TWILIO_ACCOUNT_SID ||
     !env.TWILIO_AUTH_TOKEN ||
     !env.TWILIO_FROM_NUMBER
   ) {
-    audit("messaging.sms_queued", { to, ...meta });
-    return { ok: true, mode: "audit_only" };
+    audit("messaging.sms_not_sent", { ...auditDetails, reason: "provider_not_configured" });
+    return { ok: false, error: "sms_not_configured", mode: "audit_only" };
   }
 
   try {
@@ -47,13 +55,15 @@ export async function sendSmsRaw(
         "Content-Type": "application/x-www-form-urlencoded",
       },
       body: form.toString(),
+      signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
-      const text = await res.text();
-      logger.error("twilio send failed", { status: res.status, body: text });
+      // Provider error bodies can echo destination numbers or message content.
+      // Keep only the HTTP status in application logs.
+      logger.error("twilio send failed", { status: res.status });
       return { ok: false, error: "sms_provider_error", mode: "twilio" };
     }
-    audit("messaging.sms_sent", { to, ...meta });
+    audit("messaging.sms_sent", auditDetails);
     return { ok: true, mode: "twilio" };
   } catch (err) {
     logger.error("twilio exception", {
@@ -82,6 +92,7 @@ async function sendEmail(
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ from, to: [to], subject, text }),
+        signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) {
         logger.error("resend failed", {
@@ -120,6 +131,7 @@ async function sendEmail(
           TextBody: text,
           MessageStream: "outbound",
         }),
+        signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) {
         logger.error("postmark failed", {
@@ -162,13 +174,14 @@ async function confirmSms(
   body: string
 ): Promise<ConfirmResult> {
   const result = await sendSmsRaw(phone, body, { appointment_id: apptId });
+  if (!result.ok) return { ok: false, error: result.error };
   markConfirmSent(apptId);
   return {
     ok: true,
     sent: true,
     channel: "sms",
     to: phone,
-    mode: result.ok ? result.mode : "audit_only",
+    mode: result.mode,
   };
 }
 
@@ -188,19 +201,7 @@ async function confirmEmail(
       mode: result.mode,
     };
   }
-  audit("messaging.confirmation_queued", {
-    appointment_id: apptId,
-    channel: "email",
-    to: email,
-    reason: result.error,
-  });
-  return {
-    ok: true,
-    sent: true,
-    channel: "email",
-    to: email,
-    mode: "audit_only",
-  };
+  return { ok: false, error: result.error };
 }
 
 export async function sendConfirmation(params: {

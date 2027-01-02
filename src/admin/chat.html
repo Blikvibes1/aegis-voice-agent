@@ -41,8 +41,7 @@
   </header>
   <div class="row">
     <input id="key" type="password" placeholder="API key" style="min-width:180px" />
-    <input id="tenant" type="text" placeholder="Tenant" style="width:120px" />
-    <input id="session" type="text" placeholder="session id" value="local" style="width:100px" />
+    <input id="session" type="text" placeholder="session id" style="width:180px" />
     <button type="button" class="secondary" id="reset">Reset session</button>
   </div>
   <p class="muted">Talk to the receptionist agent over HTTP (same path as production /chat).</p>
@@ -54,9 +53,13 @@
   <p id="hint" class="muted"></p>
   <script>
     const $ = (id) => document.getElementById(id);
-    keyEl = $("key"); tenantEl = $("tenant");
-    $("key").value = localStorage.getItem("aegis_key") || "";
-    $("tenant").value = localStorage.getItem("aegis_tenant") || "";
+    const keyEl = $("key");
+    const sessionEl = $("session");
+    const newSessionId = () =>
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : "session-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+    sessionEl.value = newSessionId();
     const log = $("log");
 
     function bubble(role, text, tools) {
@@ -76,26 +79,23 @@
     async function send() {
       const message = $("msg").value.trim();
       if (!message) return;
-      localStorage.setItem("aegis_key", $("key").value);
-      localStorage.setItem("aegis_tenant", $("tenant").value);
       bubble("user", message);
       $("msg").value = "";
       $("hint").textContent = "Thinking…";
       try {
         const headers = { "Content-Type": "application/json" };
-        if ($("key").value) headers["X-Api-Key"] = $("key").value;
-        if ($("tenant").value) headers["X-Tenant-Id"] = $("tenant").value;
+        if (keyEl.value) headers["X-Api-Key"] = keyEl.value;
         const res = await fetch("/chat", {
           method: "POST",
           headers,
-          body: JSON.stringify({ session_id: $("session").value || "local", message }),
+          body: JSON.stringify({ session_id: sessionEl.value, message }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || res.statusText);
         bubble("bot", data.reply || "(empty)", data.tools);
         $("hint").textContent = data.ended ? "Call ended: " + (data.transfer ? "transfer" : "end") : "";
       } catch (e) {
-        $("hint").innerHTML = `<span class="err">${e.message}</span>`;
+        $("hint").textContent = "Request failed: " + (e instanceof Error ? e.message : String(e));
       }
     }
 
@@ -104,16 +104,18 @@
     $("reset").onclick = async () => {
       try {
         const headers = { "Content-Type": "application/json" };
-        if ($("key").value) headers["X-Api-Key"] = $("key").value;
-        await fetch("/session/reset", {
+        if (keyEl.value) headers["X-Api-Key"] = keyEl.value;
+        const res = await fetch("/session/reset", {
           method: "POST",
           headers,
-          body: JSON.stringify({ session_id: $("session").value || "local" }),
+          body: JSON.stringify({ session_id: sessionEl.value }),
         });
-        log.innerHTML = "";
+        if (!res.ok) throw new Error("Session reset failed");
+        log.replaceChildren();
+        sessionEl.value = newSessionId();
         $("hint").textContent = "Session reset.";
       } catch (e) {
-        $("hint").textContent = e.message;
+        $("hint").textContent = e instanceof Error ? e.message : String(e);
       }
     };
   </script>

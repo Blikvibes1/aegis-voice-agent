@@ -92,6 +92,7 @@ async function serviceAccountAccessToken(): Promise<string | null> {
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
       assertion: jwt,
     }),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
     logger.error("google sa token failed", { status: res.status, body: await res.text() });
@@ -128,6 +129,7 @@ async function oauthRefreshAccessToken(): Promise<string | null> {
       refresh_token: env.GOOGLE_REFRESH_TOKEN,
       grant_type: "refresh_token",
     }),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
     logger.error("google oauth refresh failed", {
@@ -165,6 +167,7 @@ async function gcalFetch(
     : `https://www.googleapis.com/calendar/v3${path}`;
   return fetch(url, {
     ...init,
+    signal: init?.signal ?? AbortSignal.timeout(15_000),
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
@@ -191,19 +194,22 @@ export async function fetchBusyBlocks(
       items: [{ id }],
     }),
   });
-  if (!res) return [];
+  if (!res) throw new Error("google_calendar_auth_unavailable");
   if (!res.ok) {
-    logger.error("gcal freeBusy failed", { status: res.status, body: await res.text() });
-    return [];
+    const body = await res.text();
+    logger.error("gcal freeBusy failed", { status: res.status, body });
+    throw new Error("google_calendar_freebusy_failed");
   }
   const data = (await res.json()) as {
     calendars?: Record<string, { busy?: BusyBlock[]; errors?: unknown[] }>;
   };
   const cal = data.calendars?.[id];
-  if (cal?.errors?.length) {
+  if (!cal) throw new Error("google_calendar_missing_calendar_result");
+  if (cal.errors?.length) {
     logger.error("gcal freeBusy calendar errors", { errors: cal.errors });
+    throw new Error("google_calendar_freebusy_failed");
   }
-  return cal?.busy ?? [];
+  return cal.busy ?? [];
 }
 
 export function overlapsBusy(

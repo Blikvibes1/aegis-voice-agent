@@ -1,12 +1,20 @@
 import type { Context, Next } from "hono";
-import { apiKeySet, getEnv } from "../config/env.js";
+import { apiKeySet } from "../config/env.js";
 import { lookupApiKey } from "../db/api-keys.js";
-import { setTenantId } from "../lib/tenant.js";
 
 function isPublic(path: string): boolean {
   if (path === "/" || path === "/health" || path === "/ready") return true;
-  if (path.startsWith("/webhook/")) return true;
+  if ([
+    "/webhook/vapi",
+    "/webhook/retell",
+    "/webhook/twilio/voice",
+    "/webhook/twilio/gather",
+    "/webhook/twilio/sms",
+    "/webhook/stripe",
+    "/elevenlabs/v1/chat/completions",
+  ].includes(path)) return true;
   // HTML shells — data still requires API key via X-Api-Key from the page
+  if (path.startsWith("/elevenlabs/tools/")) return true;
   if (path === "/admin/dashboard" || path === "/app" || path === "/app/") return true;
   return false;
 }
@@ -35,7 +43,7 @@ export async function requireApiKey(c: Context, next: Next) {
     const dbKey = lookupApiKey(header);
     if (dbKey) {
       c.set("auth", { role: dbKey.role, key_id: dbKey.id });
-      if (dbKey.tenant_id) setTenantId(dbKey.tenant_id);
+      if (dbKey.tenant_id) c.set("tenantId" as never, dbKey.tenant_id as never);
       if (dbKey.role === "readonly" && c.req.method !== "GET") {
         return c.json({ error: "readonly_key" }, 403);
       }
@@ -52,11 +60,6 @@ export async function requireApiKey(c: Context, next: Next) {
   }
 
   const keys = apiKeySet();
-  const env = getEnv();
-  if (env.NODE_ENV !== "production" && keys.size === 0) {
-    c.set("auth", { role: "admin" });
-    return next();
-  }
   if (!header || !keys.has(header)) {
     return c.json({ error: "unauthorized" }, 401);
   }

@@ -3,6 +3,7 @@ import {
   listActiveWaitlist,
   markWaitlistOffered,
   markWaitlistBooked,
+  resetWaitlistOffer,
   cancelWaitlist,
   findWaitlistById,
 } from "../db/waitlist.js";
@@ -49,16 +50,25 @@ export async function offerOpenSlot(params: {
   });
   let offered = 0;
   for (const c of candidates) {
-    const body = `${name}: A ${params.service_id} opening appeared at ${params.start_iso}. Reply YES to claim or STOP to leave the waitlist.`;
+    // Reserve the offer before sending so overlapping workers cannot
+    // promise the same opening to several people.
+    if (!markWaitlistOffered(c.id)) continue;
+    const body = name + ": A " + params.service_id + " opening appeared at " +
+      params.start_iso + ". Reply YES to claim or STOP to leave the waitlist.";
     const result = await sendSmsRaw(c.contact_phone, body);
-    markWaitlistOffered(c.id);
+    if (!result.ok) {
+      resetWaitlistOffer(c.id);
+      logger.warn("waitlist offer delivery failed", { waitlist_id: c.id, error: result.error });
+      continue;
+    }
     audit("waitlist.offered", {
       waitlist_id: c.id,
       start_iso: params.start_iso,
       sms_mode: result.mode,
     });
-    offered += 1;
+    offered = 1;
     logger.info("waitlist offer sent", { waitlist_id: c.id });
+    break;
   }
   return { offered };
 }
@@ -66,8 +76,10 @@ export async function offerOpenSlot(params: {
 export function claimWaitlist(waitlist_id: string) {
   const entry = findWaitlistById(waitlist_id);
   if (!entry) return { ok: false as const, error: "not_found" };
-  markWaitlistBooked(waitlist_id);
-  return { ok: true as const, entry };
+  if (!markWaitlistBooked(waitlist_id)) {
+    return { ok: false as const, error: "offer_not_claimable" };
+  }
+  return { ok: true as const, entry: findWaitlistById(waitlist_id)! };
 }
 
 export function listWaitlist(service_id?: string) {

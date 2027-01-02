@@ -18,10 +18,12 @@ export const bookAppointment = z
   .object({
     service_id: z.string().min(1),
     start_iso: z.string().min(1),
+    location_id: z.string().optional(),
+    provider_id: z.string().optional(),
     contact: z
       .object({
         name: z.string().min(1),
-        phone: z.string().min(5),
+        phone: z.string().min(5).refine((value) => value.replace(/\D/g, "").length >= 7, "A valid phone number is required"),
         email: z.string().email().optional(),
         returning: z.boolean(),
       })
@@ -32,7 +34,7 @@ export const bookAppointment = z
 
 export const lookupAppointment = z
   .object({
-    phone: z.string().min(5),
+    phone: z.string().min(5).refine((value) => value.replace(/\D/g, "").length >= 7, "A valid phone number is required"),
     name: z.string().optional(),
     near_date: z.string().optional(),
   })
@@ -54,24 +56,26 @@ export const cancelAppointment = z
 
 export const findContact = z
   .object({
-    phone: z.string().min(5),
+    phone: z.string().min(5).refine((value) => value.replace(/\D/g, "").length >= 7, "A valid phone number is required").optional(),
     email: z.string().email().optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => Boolean(value.phone || value.email), "A phone number or email is required");
 
 export const upsertContact = z
   .object({
-    phone: z.string().min(5),
+    phone: z.string().min(5).refine((value) => value.replace(/\D/g, "").length >= 7, "A valid phone number is required"),
     name: z.string().min(1),
+    email: z.string().email().optional(),
     tags: z.array(z.string()).optional(),
-    fields: z.record(z.string()).optional(),
+    fields: z.record(z.string(), z.string()).optional(),
   })
   .strict();
 
 export const scoreLead = z
   .object({
     contact_id: z.string().min(1),
-    answers: z.record(z.string()),
+    answers: z.record(z.string(), z.string()),
     intent: z.string().min(1),
   })
   .strict();
@@ -158,6 +162,8 @@ export const toolDefinitions = [
         properties: {
           service_id: { type: "string" },
           start_iso: { type: "string" },
+          location_id: { type: "string" },
+          provider_id: { type: "string" },
           contact: {
             type: "object",
             properties: {
@@ -236,7 +242,6 @@ export const toolDefinitions = [
           phone: { type: "string" },
           email: { type: "string" },
         },
-        required: ["phone"],
         additionalProperties: false,
       },
     },
@@ -251,6 +256,7 @@ export const toolDefinitions = [
         properties: {
           phone: { type: "string" },
           name: { type: "string" },
+          email: { type: "string" },
           tags: { type: "array", items: { type: "string" } },
           fields: { type: "object", additionalProperties: { type: "string" } },
         },

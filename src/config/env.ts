@@ -11,8 +11,14 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   HOST: z.string().default("0.0.0.0"),
 
-  OPENAI_API_KEY: z.string().min(1, "OPENAI_API_KEY is required"),
-  OPENAI_MODEL: z.string().default("gpt-4o"),
+  // Local Ollama is the zero-per-token default. It exposes an OpenAI-compatible API.
+  LLM_PROVIDER: z.literal("ollama").default("ollama"),
+  LLM_MODEL: z.string().min(1).default("qwen2.5:7b"),
+  LLM_BASE_URL: z.string().url().default("http://127.0.0.1:11434/v1"),
+  ELEVENLABS_LLM_API_KEY: z.string().min(32).optional(),
+  ELEVENLABS_TOOLS_API_KEY: z.string().min(32).optional(),
+  ELEVENLABS_AGENT_ID: z.string().optional(),
+  ELEVENLABS_TRANSFER_CONFIGURED: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   OPENAI_MAX_TOKENS: z.coerce.number().int().positive().default(220),
   OPENAI_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.4),
 
@@ -32,6 +38,7 @@ const envSchema = z.object({
   TWILIO_ACCOUNT_SID: z.string().optional(),
   TWILIO_AUTH_TOKEN: z.string().optional(),
   TWILIO_FROM_NUMBER: z.string().optional(),
+  CALLER_OTP_SECRET: z.string().min(32).optional(),
 
   GOOGLE_CALENDAR_ID: z.string().optional(),
   GOOGLE_SERVICE_ACCOUNT_JSON: z.string().optional(),
@@ -49,6 +56,7 @@ const envSchema = z.object({
   POSTMARK_SERVER_TOKEN: z.string().optional(),
 
   STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
   PAYMENT_LINK_TEMPLATE: z.string().optional(),
   REVIEW_URL: z.string().optional(),
 
@@ -56,8 +64,12 @@ const envSchema = z.object({
   OUTBOUND_WEBHOOK_SECRET: z.string().optional(),
 
   ENCRYPTION_KEY: z.string().optional(),
+  DATA_ENCRYPTION_KEYS: z.string().optional(),
+  DATA_ENCRYPTION_ACTIVE_KEY_ID: z.string().optional(),
+  DATA_LOOKUP_KEY: z.string().optional(),
   BA_CONTACT_EMAIL: z.string().optional(),
   AUDIT_RETENTION_DAYS: z.coerce.number().int().positive().default(365),
+  OUTBOUND_WEBHOOK_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
   TRANSCRIPT_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
 
   DEFAULT_LANGUAGE: z.enum(["en", "es"]).default("en"),
@@ -78,6 +90,15 @@ function parseEnv(): Env {
     throw new Error(`Invalid environment configuration:\n${details}`);
   }
   const env = parsed.data;
+
+  if (env.ELEVENLABS_TRANSFER_CONFIGURED && !(env.ELEVENLABS_AGENT_ID && env.ELEVENLABS_LLM_API_KEY)) {
+    throw new Error("ELEVENLABS_AGENT_ID and ELEVENLABS_LLM_API_KEY are required when ELEVENLABS_TRANSFER_CONFIGURED=true");
+  }
+
+  const llmUrl = new URL(env.LLM_BASE_URL);
+  if (llmUrl.username || llmUrl.password) {
+    throw new Error("LLM_BASE_URL must not contain embedded credentials");
+  }
 
   if (env.NODE_ENV === "production") {
     if (!env.API_KEYS || env.API_KEYS.trim().length === 0) {

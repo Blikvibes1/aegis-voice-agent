@@ -16,8 +16,7 @@ import {
 export function externalCalendarEnabled(): boolean {
   return (
     googleCalendarEnabled() ||
-    Boolean(getEnv().MS_GRAPH_TOKEN && getEnv().MS_CALENDAR_ID) ||
-    Boolean(getEnv().CALENDLY_TOKEN)
+    Boolean(getEnv().MS_GRAPH_TOKEN && getEnv().MS_CALENDAR_ID)
   );
 }
 
@@ -35,6 +34,7 @@ export async function fetchExternalBusy(
       const url = `https://graph.microsoft.com/v1.0/me/calendars/${encodeURIComponent(env.MS_CALENDAR_ID)}/calendarView?startDateTime=${encodeURIComponent(timeMin)}&endDateTime=${encodeURIComponent(timeMax)}`;
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${env.MS_GRAPH_TOKEN}` },
+        signal: AbortSignal.timeout(15_000),
       });
       if (res.ok) {
         const data = (await res.json()) as {
@@ -50,11 +50,13 @@ export async function fetchExternalBusy(
         }
       } else {
         logger.error("ms graph calendarView failed", { status: res.status });
+        throw new Error("ms_graph_calendar_unavailable");
       }
     } catch (err) {
       logger.error("ms graph exception", {
         error: err instanceof Error ? err.message : String(err),
       });
+      throw err;
     }
   }
   return blocks;
@@ -86,12 +88,12 @@ export async function createExternalEvent(input: {
             subject: input.summary,
             body: { contentType: "Text", content: input.description || "" },
             start: {
-              dateTime: input.start_iso.replace(/Z$/, ""),
-              timeZone: input.timezone || "UTC",
+              dateTime: input.start_iso,
+              timeZone: "UTC",
             },
             end: {
-              dateTime: input.end_iso.replace(/Z$/, ""),
-              timeZone: input.timezone || "UTC",
+              dateTime: input.end_iso,
+              timeZone: "UTC",
             },
             attendees: input.attendee_email
               ? [
@@ -102,6 +104,7 @@ export async function createExternalEvent(input: {
                 ]
               : [],
           }),
+          signal: AbortSignal.timeout(15_000),
         }
       );
       if (!res.ok) {
@@ -133,11 +136,57 @@ export async function updateExternalEvent(
   }
 ): Promise<boolean> {
   if (googleCalendarEnabled()) return gcalUpdate(eventId, input);
+  const env = getEnv();
+  if (env.MS_GRAPH_TOKEN && env.MS_CALENDAR_ID) {
+    try {
+      const url = "https://graph.microsoft.com/v1.0/me/calendars/" +
+        encodeURIComponent(env.MS_CALENDAR_ID) + "/events/" + encodeURIComponent(eventId);
+      const res = await fetch(url, {
+        method: "PATCH",
+        headers: {
+          Authorization: "Bearer " + env.MS_GRAPH_TOKEN,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          start: { dateTime: input.start_iso, timeZone: "UTC" },
+          end: { dateTime: input.end_iso, timeZone: "UTC" },
+          ...(input.summary ? { subject: input.summary } : {}),
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) {
+        logger.error("ms graph update failed", { status: res.status, body: await res.text() });
+        return false;
+      }
+      return true;
+    } catch (err) {
+      logger.error("ms graph update exception", { error: err instanceof Error ? err.message : String(err) });
+      return false;
+    }
+  }
   return false;
 }
 
 export async function deleteExternalEvent(eventId: string): Promise<boolean> {
   if (googleCalendarEnabled()) return gcalDelete(eventId);
+  const env = getEnv();
+  if (env.MS_GRAPH_TOKEN && env.MS_CALENDAR_ID) {
+    try {
+      const url = "https://graph.microsoft.com/v1.0/me/calendars/" +
+        encodeURIComponent(env.MS_CALENDAR_ID) + "/events/" + encodeURIComponent(eventId);
+      const res = await fetch(url, {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + env.MS_GRAPH_TOKEN },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (res.status === 204 || res.status === 200 || res.status === 404) return true;
+      logger.error("ms graph delete failed", { status: res.status, body: await res.text() });
+      return false;
+    } catch (err) {
+      logger.error("ms graph delete exception", { error: err instanceof Error ? err.message : String(err) });
+      return false;
+    }
+  }
   return false;
 }
 
@@ -158,6 +207,7 @@ export async function fetchCalendlyAvailability(
         Authorization: `Bearer ${env.CALENDLY_TOKEN}`,
         "Content-Type": "application/json",
       },
+      signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
       logger.error("calendly availability failed", { status: res.status });

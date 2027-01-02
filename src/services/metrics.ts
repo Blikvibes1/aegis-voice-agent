@@ -45,7 +45,7 @@ export function getMetrics(windowDays = 30): MetricsSnapshot {
   const now = new Date().toISOString();
 
   const booked = countWhere(
-    `SELECT COUNT(*) as n FROM appointments WHERE tenant_id = ? AND status = 'booked' AND created_at >= ?`,
+    `SELECT COUNT(*) as n FROM appointments WHERE tenant_id = ? AND status IN ('booked', 'confirmed') AND created_at >= ?`,
     tenant,
     since
   );
@@ -65,7 +65,7 @@ export function getMetrics(windowDays = 30): MetricsSnapshot {
     since
   );
   const upcoming = countWhere(
-    `SELECT COUNT(*) as n FROM appointments WHERE tenant_id = ? AND status = 'booked' AND start_iso >= ?`,
+    `SELECT COUNT(*) as n FROM appointments WHERE tenant_id = ? AND status IN ('booked', 'confirmed') AND start_iso >= ?`,
     tenant,
     now
   );
@@ -105,7 +105,7 @@ export function getMetrics(windowDays = 30): MetricsSnapshot {
     since
   );
   const transfers = countWhere(
-    `SELECT COUNT(*) as n FROM audit_log WHERE tenant_id = ? AND action = 'call.transfer' AND created_at >= ?`,
+    `SELECT COUNT(*) as n FROM audit_log WHERE tenant_id = ? AND action = 'call.transfer.requested' AND created_at >= ?`,
     tenant,
     since
   );

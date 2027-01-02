@@ -5,8 +5,7 @@ import {
 import { sendReviewRequest } from "../services/messaging.js";
 import { emitEvent } from "../services/events.js";
 import { audit } from "../db/audit.js";
-import { getDb, nowIso, newId } from "../db/client.js";
-import { getTenantId } from "../lib/tenant.js";
+import { recordJobRun } from "../db/job-runs.js";
 import { logger } from "../lib/logger.js";
 
 export async function runReviewRequests(): Promise<{
@@ -32,17 +31,7 @@ export async function runReviewRequests(): Promise<{
       failed += 1;
     }
   }
-  getDb()
-    .prepare(
-      `INSERT INTO job_runs (id, tenant_id, job_name, status, detail, created_at)
-       VALUES (?, ?, 'reviews', 'ok', ?, ?)`
-    )
-    .run(
-      newId("job"),
-      getTenantId(),
-      JSON.stringify({ sent, failed }),
-      nowIso()
-    );
+  recordJobRun("reviews", "ok", { sent, failed });
   logger.info("review job complete", { sent, failed });
   return { ok: true, sent, failed };
 }

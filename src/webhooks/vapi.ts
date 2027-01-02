@@ -6,10 +6,8 @@
 import type { Context } from "hono";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getEnv } from "../config/env.js";
-import { runSessionTurn, getSystemPrompt } from "../agent/runtime.js";
-import { toolDefinitions } from "../tools/schemas.js";
+import { runSessionTurn } from "../agent/runtime.js";
 import { handleTool } from "../tools/handler.js";
-import { loadBusiness } from "../services/business.js";
 import { logger } from "../lib/logger.js";
 
 function verifyVapiSignature(
@@ -48,30 +46,16 @@ export async function vapiWebhook(c: Context) {
 
   const message = (body.message as Record<string, unknown>) || body;
   const type = String(message.type || body.type || "");
+  const callContext = (message.call as Record<string, unknown>) || (body.call as Record<string, unknown>) || {};
+  const customer = (callContext.customer as Record<string, unknown>) || (message.customer as Record<string, unknown>) || {};
+  const callerPhone = String(customer.number || customer.phone_number || callContext.from_number || callContext.phone_number || message.from_number || body.from_number || "");
 
   // Assistant config bootstrap
   if (type === "assistant-request" || type === "assistant.request") {
-    const system = await getSystemPrompt();
-    const business = loadBusiness();
     return c.json({
-      assistant: {
-        name: business.agent.spoken_name,
-        model: {
-          provider: "openai",
-          model: getEnv().OPENAI_MODEL,
-          systemPrompt: system,
-          tools: toolDefinitions.map((t) => ({
-            type: "function",
-            function: t.function,
-          })),
-        },
-        voice: {
-          provider: "11labs",
-          voiceId: business.agent.voice_id || "default",
-        },
-        firstMessage: business.business.greeting,
-      },
-    });
+      error: "vapi_assistant_bootstrap_disabled",
+      message: "This deployment uses a local Ollama model with ElevenLabs Custom LLM. Vapi assistant bootstrap is intentionally disabled.",
+    }, 501);
   }
 
   // Tool call from Vapi
@@ -92,7 +76,7 @@ export async function vapiWebhook(c: Context) {
           args = {};
         }
       }
-      const result = await handleTool(name, args);
+      const result = await handleTool(name, args, { callerPhone: callerPhone || undefined });
       results.push({
         toolCallId: tc.id || tc.toolCallId,
         result: JSON.stringify(result),
@@ -103,7 +87,8 @@ export async function vapiWebhook(c: Context) {
 
   // End-of-turn transcript → reply
   const call = (message.call as Record<string, unknown>) || {};
-  const callId = String(call.id || body.call_id || "vapi-unknown");
+  const callId = String(call.id || body.call_id || "");
+  if (!callId) return c.json({ error: "missing_call_id" }, 400);
   const transcript = String(
     message.transcript ||
       message.content ||
@@ -116,7 +101,7 @@ export async function vapiWebhook(c: Context) {
   }
 
   try {
-    const result = await runSessionTurn(callId, transcript);
+    const result = await runSessionTurn(callId, transcript, { callerPhone: callerPhone || undefined });
     return c.json({
       ok: true,
       message: result.assistantText,

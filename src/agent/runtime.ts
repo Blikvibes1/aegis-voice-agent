@@ -4,11 +4,13 @@
 import OpenAI from "openai";
 import { composePrompts } from "../lib/compose-prompts.js";
 import { allToolDefinitions as toolDefinitions } from "../tools/schemas.js";
-import { handleTool } from "../tools/handler.js";
+import { handleTool, type ToolContext } from "../tools/handler.js";
+import { getTenantId } from "../lib/tenant.js";
 import { getEnv } from "../config/env.js";
 import { loadBusiness } from "../services/business.js";
 import { getSession, saveSession, deleteSession } from "../db/sessions.js";
 import { logger } from "../lib/logger.js";
+import { withDistributedLock } from "../db/distributed-locks.js";
 
 export type ChatMessage = {
   role: "system" | "user" | "assistant" | "tool";
@@ -32,18 +34,19 @@ export type TurnResult = {
   transfer?: { staff_id: string; staff_name?: string; summary: string };
 };
 
-let cachedSystem: string | null = null;
-let cachedSystemAt = 0;
+const cachedSystems = new Map<string, { prompt: string; cachedAt: number }>();
 const SYSTEM_TTL_MS = 60_000;
 
 export async function getSystemPrompt(force = false): Promise<string> {
+  const tenantId = getTenantId();
   const now = Date.now();
-  if (!force && cachedSystem && now - cachedSystemAt < SYSTEM_TTL_MS) {
-    return cachedSystem;
+  const cached = cachedSystems.get(tenantId);
+  if (!force && cached && now - cached.cachedAt < SYSTEM_TTL_MS) {
+    return cached.prompt;
   }
-  cachedSystem = await composePrompts();
-  cachedSystemAt = now;
-  return cachedSystem;
+  const prompt = await composePrompts({ writeDist: false });
+  cachedSystems.set(tenantId, { prompt, cachedAt: now });
+  return prompt;
 }
 
 export async function buildAgentConfig() {
@@ -52,7 +55,7 @@ export async function buildAgentConfig() {
   const env = getEnv();
   return {
     system,
-    model: env.OPENAI_MODEL,
+    model: env.LLM_MODEL,
     temperature: env.OPENAI_TEMPERATURE,
     maxOutputTokens: env.OPENAI_MAX_TOKENS,
     tools: toolDefinitions,
@@ -61,7 +64,8 @@ export async function buildAgentConfig() {
 }
 
 function getClient(): OpenAI {
-  return new OpenAI({ apiKey: getEnv().OPENAI_API_KEY });
+  const env = getEnv();
+  return new OpenAI({ apiKey: "ollama", baseURL: env.LLM_BASE_URL });
 }
 
 function toOpenAIMessages(
@@ -101,7 +105,8 @@ function toOpenAIMessages(
 
 export async function runTurn(
   history: ChatMessage[],
-  userText: string
+  userText: string,
+  context: ToolContext = {}
 ): Promise<TurnResult> {
   const env = getEnv();
   const client = getClient();
@@ -120,7 +125,7 @@ export async function runTurn(
 
   for (let step = 0; step < 8; step++) {
     const completion = await client.chat.completions.create({
-      model: env.OPENAI_MODEL,
+      model: env.LLM_MODEL,
       temperature: env.OPENAI_TEMPERATURE,
       max_tokens: env.OPENAI_MAX_TOKENS,
       tools: [...toolDefinitions],
@@ -136,18 +141,28 @@ export async function runTurn(
     }
 
     if (msg.tool_calls && msg.tool_calls.length > 0) {
+      // This agent registers function tools only. Never execute or persist an
+      // unexpected custom tool call as though it were a function invocation.
+      const functionCalls = msg.tool_calls.filter((tc) => tc.type === "function");
+      if (functionCalls.length !== msg.tool_calls.length) {
+        logger.error("model returned an unsupported custom tool call");
+        assistantText = "I'm having trouble processing that request. May I take a message?";
+        outHistory.push({ role: "assistant", content: assistantText });
+        break;
+      }
+
       outHistory.push({
         role: "assistant",
         content: msg.content,
-        tool_calls: msg.tool_calls,
+        tool_calls: functionCalls,
       });
       messages.push({
         role: "assistant",
         content: msg.content,
-        tool_calls: msg.tool_calls,
+        tool_calls: functionCalls,
       });
 
-      for (const tc of msg.tool_calls) {
+      for (const tc of functionCalls) {
         const name = tc.function.name;
         let args: unknown = {};
         try {
@@ -156,7 +171,7 @@ export async function runTurn(
           args = {};
         }
 
-        const result = await handleTool(name, args);
+        const result = await handleTool(name, args, context);
         toolTrace.push({ name, args, result });
 
         if (name === "end_call") ended = true;
@@ -189,7 +204,9 @@ export async function runTurn(
           content: resultStr,
           tool_call_id: tc.id,
         });
+        if (ended) break;
       }
+      if (ended) break;
       continue;
     }
 
@@ -198,7 +215,10 @@ export async function runTurn(
     break;
   }
 
-  if (!assistantText && !ended) {
+  if (!assistantText && ended) {
+    assistantText = "Thank you for calling. Goodbye.";
+    outHistory.push({ role: "assistant", content: assistantText });
+  } else if (!assistantText) {
     assistantText = "One moment — how else can I help?";
     outHistory.push({ role: "assistant", content: assistantText });
   }
@@ -206,20 +226,44 @@ export async function runTurn(
   return { assistantText, messages: outHistory, toolTrace, ended, transfer };
 }
 
+const sessionLocks = new Map<string, Promise<void>>();
+
 export async function runSessionTurn(
   sessionId: string,
-  userText: string
+  userText: string,
+  context: ToolContext = {}
 ): Promise<TurnResult> {
-  const existing = getSession(sessionId);
-  const prior = (existing?.messages as ChatMessage[]) ?? [];
-  const result = await runTurn(prior, userText);
-  saveSession(sessionId, result.messages, {
-    last_tool_count: result.toolTrace.length,
-    ended: result.ended,
-  });
-  return result;
+  // Namespace persisted IDs by tenant because the current schema has a
+  // globally unique session primary key.
+  const storageId = `${getTenantId()}:${sessionId}`;
+  const previous = sessionLocks.get(storageId) || Promise.resolve();
+  let release!: () => void;
+  const lock = new Promise<void>((resolve) => { release = resolve; });
+  sessionLocks.set(storageId, lock);
+  await previous;
+  try {
+    const locked = await withDistributedLock(
+      `session:${sessionId}`,
+      async () => {
+        const existing = getSession(storageId);
+        const prior = (existing?.messages as ChatMessage[]) ?? [];
+        const result = await runTurn(prior, userText, context);
+        saveSession(storageId, result.messages, {
+          last_tool_count: result.toolTrace.length,
+          ended: result.ended,
+        });
+        return result;
+      },
+      { waitMs: 120_000, leaseMs: 300_000, heartbeatMs: 30_000 }
+    );
+    if (!locked.acquired || !locked.value) throw new Error("session_busy");
+    return locked.value;
+  } finally {
+    if (sessionLocks.get(storageId) === lock) sessionLocks.delete(storageId);
+    release();
+  }
 }
 
 export function resetSession(sessionId: string): void {
-  deleteSession(sessionId);
+  deleteSession(`${getTenantId()}:${sessionId}`);
 }

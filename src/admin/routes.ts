@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { listAppointments, cancelAppointment } from "../services/calendar.js";
@@ -29,12 +29,19 @@ import {
 } from "../db/api-keys.js";
 import {
   createCampaign,
-  enqueueCall,
   listCampaigns,
   listQueuedCalls,
 } from "../db/outbound.js";
 import { getComplianceReport, runRetentionPurge } from "../services/compliance.js";
 import { offerOpenSlot } from "../services/waitlist.js";
+import { withDistributedLock } from "../db/distributed-locks.js";
+import { runUnpaidDepositCleanup } from "../jobs/deposit-cleanup.js";
+
+function boundedLimit(value: string | undefined, fallback = 50, maximum = 200): number {
+  const parsed = Number(value ?? fallback);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(Math.max(Math.floor(parsed), 1), maximum);
+}
 
 export function adminRoutes(): Hono {
   const app = new Hono();
@@ -62,7 +69,8 @@ export function adminRoutes(): Hono {
       },
       external_calendar: externalCalendarEnabled(),
       ms_graph: Boolean(env.MS_GRAPH_TOKEN && env.MS_CALENDAR_ID),
-      calendly: Boolean(env.CALENDLY_TOKEN),
+      calendly: false,
+      calendly_configured_but_not_supported: Boolean(env.CALENDLY_TOKEN),
       email: {
         resend: Boolean(env.RESEND_API_KEY && env.EMAIL_FROM),
         postmark: Boolean(env.POSTMARK_SERVER_TOKEN && env.EMAIL_FROM),
@@ -74,7 +82,9 @@ export function adminRoutes(): Hono {
             env.TWILIO_FROM_NUMBER
         ),
       },
-      payments: Boolean(env.STRIPE_SECRET_KEY || env.PAYMENT_LINK_TEMPLATE),
+      payments: Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET),
+      payment_links_configured: Boolean(env.STRIPE_SECRET_KEY || env.PAYMENT_LINK_TEMPLATE),
+      payment_webhook_reconciliation: Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET),
       outbound_webhooks: Boolean(env.OUTBOUND_WEBHOOK_URL),
     });
   });
@@ -85,7 +95,7 @@ export function adminRoutes(): Hono {
     const status = c.req.query("status") || undefined;
     const from = c.req.query("from") || undefined;
     const to = c.req.query("to") || undefined;
-    const limit = Number(c.req.query("limit") || 50);
+    const limit = boundedLimit(c.req.query("limit"));
     return c.json({
       tenant_id: getTenantId(),
       appointments: listAppointments({ status, from, to, limit }),
@@ -129,7 +139,7 @@ export function adminRoutes(): Hono {
   });
 
   app.get("/contacts", (c) => {
-    const limit = Number(c.req.query("limit") || 50);
+    const limit = boundedLimit(c.req.query("limit"));
     return c.json({
       tenant_id: getTenantId(),
       contacts: listContacts(limit),
@@ -143,7 +153,7 @@ export function adminRoutes(): Hono {
 
   app.get("/tickets", (c) => {
     const status = c.req.query("status") || undefined;
-    const limit = Number(c.req.query("limit") || 50);
+    const limit = boundedLimit(c.req.query("limit"));
     return c.json({ tickets: listTickets({ status, limit }) });
   });
 
@@ -162,7 +172,7 @@ export function adminRoutes(): Hono {
   });
 
   app.get("/transcripts", (c) => {
-    const limit = Number(c.req.query("limit") || 50);
+    const limit = boundedLimit(c.req.query("limit"));
     return c.json({ transcripts: listTranscripts(limit) });
   });
 
@@ -236,15 +246,10 @@ export function adminRoutes(): Hono {
     return c.json({ campaign: camp });
   });
 
-  app.post("/outbound/campaigns/:id/enqueue", async (c) => {
-    const body = await c.req.json();
-    const call = enqueueCall({
-      campaign_id: c.req.param("id"),
-      contact_phone: (body as { contact_phone: string }).contact_phone,
-      contact_name: (body as { contact_name?: string }).contact_name,
-      contact_id: (body as { contact_id?: string }).contact_id,
-    });
-    return c.json({ call });
+  app.post("/outbound/campaigns/:id/enqueue", (c) => {
+    // Queue records have no dispatcher/provider dialer in this build. Do not
+    // create a queued item that will never be delivered or imply a call started.
+    return c.json({ error: "outbound_campaign_dispatch_not_supported" }, 501);
   });
 
   app.get("/outbound/queue", (c) =>
@@ -252,7 +257,7 @@ export function adminRoutes(): Hono {
   );
 
   app.get("/audit", (c) => {
-    const limit = Number(c.req.query("limit") || 50);
+    const limit = boundedLimit(c.req.query("limit"));
     const action = c.req.query("action") || undefined;
     return c.json({
       tenant_id: getTenantId(),
@@ -273,10 +278,21 @@ export function adminRoutes(): Hono {
     return c.json({ ok: true, business: loadBusiness(true) });
   });
 
-  app.post("/jobs/reminders", async (c) => c.json(await runReminders()));
-  app.post("/jobs/no-shows", async (c) => c.json(await runNoShowSweep()));
-  app.post("/jobs/reviews", async (c) => c.json(await runReviewRequests()));
-  app.post("/jobs/retention", (c) => c.json(runRetentionPurge()));
+  async function runManualJob<T>(c: Context, name: string, callback: () => Promise<T> | T) {
+    const result = await withDistributedLock(`job:${name}`, callback, {
+      waitMs: 0,
+      leaseMs: 180_000,
+      heartbeatMs: 30_000,
+    });
+    if (!result.acquired) return c.json({ ok: false, error: "job_already_running" }, 409);
+    return c.json(result.value);
+  }
+
+  app.post("/jobs/reminders", async (c) => runManualJob(c, "reminders", () => runReminders(24)));
+  app.post("/jobs/no-shows", async (c) => runManualJob(c, "no-show-sweep", () => runNoShowSweep()));
+  app.post("/jobs/reviews", async (c) => runManualJob(c, "review-requests", () => runReviewRequests()));
+  app.post("/jobs/retention", async (c) => runManualJob(c, "retention-purge", () => runRetentionPurge()));
+  app.post("/jobs/deposit-cleanup", async (c) => runManualJob(c, "unpaid-deposit-cleanup", () => runUnpaidDepositCleanup()));
 
   return app;
 }

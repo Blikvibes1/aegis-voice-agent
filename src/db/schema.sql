@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS contacts (
   phone_digits TEXT NOT NULL,
   name TEXT NOT NULL,
   email TEXT,
+  email_lookup TEXT,
   tags TEXT NOT NULL DEFAULT '[]',
   fields TEXT NOT NULL DEFAULT '{}',
   lead_score INTEGER,
@@ -18,7 +19,7 @@ CREATE TABLE IF NOT EXISTS contacts (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_tenant_phone ON contacts(tenant_id, phone_digits);
-CREATE INDEX IF NOT EXISTS idx_contacts_email ON contacts(email);
+CREATE INDEX IF NOT EXISTS idx_contacts_email_lookup ON contacts(tenant_id, email_lookup);
 
 CREATE TABLE IF NOT EXISTS appointments (
   id TEXT PRIMARY KEY,
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS appointments (
   contact_id TEXT,
   contact_name TEXT NOT NULL,
   contact_phone TEXT NOT NULL,
+  contact_phone_lookup TEXT,
   contact_email TEXT,
   notes TEXT,
   status TEXT NOT NULL CHECK (status IN ('booked', 'canceled', 'completed', 'no_show', 'confirmed')),
@@ -40,14 +42,19 @@ CREATE TABLE IF NOT EXISTS appointments (
   review_sent_at TEXT,
   external_event_id TEXT,
   deposit_status TEXT,
+  deposit_required INTEGER NOT NULL DEFAULT 0,
   deposit_url TEXT,
+  deposit_session_id TEXT,
+  deposit_paid_at TEXT,
+  deposit_amount_cents INTEGER,
+  deposit_currency TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (contact_id) REFERENCES contacts(id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_appointments_tenant_start ON appointments(tenant_id, start_iso);
-CREATE INDEX IF NOT EXISTS idx_appointments_phone ON appointments(contact_phone);
+CREATE INDEX IF NOT EXISTS idx_appointments_phone_lookup ON appointments(tenant_id, contact_phone_lookup);
 CREATE INDEX IF NOT EXISTS idx_appointments_status ON appointments(status);
 CREATE INDEX IF NOT EXISTS idx_appointments_reminder ON appointments(tenant_id, status, reminder_sent_at, start_iso);
 CREATE INDEX IF NOT EXISTS idx_appointments_location ON appointments(tenant_id, location_id, start_iso);
@@ -58,6 +65,7 @@ CREATE TABLE IF NOT EXISTS waitlist (
   contact_id TEXT,
   contact_name TEXT NOT NULL,
   contact_phone TEXT NOT NULL,
+  contact_phone_lookup TEXT,
   contact_email TEXT,
   service_id TEXT NOT NULL,
   location_id TEXT,
@@ -71,6 +79,7 @@ CREATE TABLE IF NOT EXISTS waitlist (
 );
 
 CREATE INDEX IF NOT EXISTS idx_waitlist_active ON waitlist(tenant_id, status, service_id);
+CREATE INDEX IF NOT EXISTS idx_waitlist_phone_lookup ON waitlist(tenant_id, contact_phone_lookup, status);
 
 CREATE TABLE IF NOT EXISTS intake_records (
   id TEXT PRIMARY KEY,
@@ -152,10 +161,15 @@ CREATE TABLE IF NOT EXISTS outbound_webhooks (
   response_code INTEGER,
   attempts INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
-  delivered_at TEXT
+  delivered_at TEXT,
+  next_attempt_at TEXT,
+  last_error TEXT,
+  locked_at TEXT,
+  locked_by TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_outbound_webhooks_status ON outbound_webhooks(tenant_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_outbound_webhooks_due ON outbound_webhooks(tenant_id, status, next_attempt_at);
 
 CREATE TABLE IF NOT EXISTS api_keys (
   id TEXT PRIMARY KEY,
@@ -243,3 +257,77 @@ CREATE TABLE IF NOT EXISTS outbound_calls (
 );
 
 CREATE INDEX IF NOT EXISTS idx_outbound_calls_campaign ON outbound_calls(tenant_id, campaign_id, status);
+
+
+-- Stripe webhook event IDs are retained for idempotent settlement processing.
+CREATE TABLE IF NOT EXISTS payment_webhook_events (
+  stripe_event_id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  status TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  processed_at TEXT,
+  error_code TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_payment_webhook_events_tenant
+  ON payment_webhook_events(tenant_id, received_at);
+
+-- Shared rate-limit counters prevent per-process bypasses on a single host.
+CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+  bucket_key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  reset_at INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limit_reset ON rate_limit_buckets(reset_at);
+
+-- Cross-process leases for session turns and scheduled jobs. Leases are
+-- renewed by owners and can be reclaimed after expiry if a process crashes.
+CREATE TABLE IF NOT EXISTS distributed_locks (
+  tenant_id TEXT NOT NULL,
+  lock_key TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, lock_key)
+);
+CREATE INDEX IF NOT EXISTS idx_distributed_locks_expiry
+  ON distributed_locks(expires_at);
+
+-- Explicit, provider-scoped recording notice decisions. A pending or denied
+-- decision never authorizes transcript/recording persistence or call processing.
+CREATE TABLE IF NOT EXISTS call_consents (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'granted', 'denied')),
+  notice_version TEXT NOT NULL,
+  decided_at TEXT,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (tenant_id, session_id, provider)
+);
+CREATE INDEX IF NOT EXISTS idx_call_consents_expiry
+  ON call_consents(tenant_id, expires_at);
+
+-- Short-lived, session-bound caller verification challenges. Only HMAC digests
+-- are persisted; raw OTP values and phone numbers are never stored here.
+CREATE TABLE IF NOT EXISTS caller_verifications (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  phone_lookup TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  verified_at TEXT,
+  verified_expires_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_caller_verifications_lookup
+  ON caller_verifications(tenant_id, session_id, phone_lookup, created_at);
+CREATE INDEX IF NOT EXISTS idx_caller_verifications_expiry
+  ON caller_verifications(tenant_id, expires_at, consumed_at);

@@ -50,7 +50,9 @@ export async function retellWebhook(c: Context) {
 
   const event = String(body.event || body.type || "");
   const call = (body.call as Record<string, unknown>) || {};
-  const callId = String(call.call_id || call.id || body.call_id || "retell-unknown");
+  const callerPhone = String(call.from_number || call.caller_number || body.from_number || "");
+  const callId = String(call.call_id || call.id || body.call_id || "");
+  if (!callId) return c.json({ error: "missing_call_id" }, 400);
 
   if (event === "call_started" || event === "agent_request") {
     const system = await getSystemPrompt();
@@ -78,7 +80,7 @@ export async function retellWebhook(c: Context) {
         args = {};
       }
     }
-    const result = await handleTool(name, args);
+    const result = await handleTool(name, args, { callerPhone: callerPhone || undefined });
     return c.json({
       response_id: body.response_id,
       tool_call_id: body.tool_call_id,
@@ -107,7 +109,7 @@ export async function retellWebhook(c: Context) {
   }
 
   try {
-    const result = await runSessionTurn(callId, transcript);
+    const result = await runSessionTurn(callId, transcript, { callerPhone: callerPhone || undefined });
     return c.json({
       response_id: body.response_id,
       content: result.assistantText,

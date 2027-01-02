@@ -5,10 +5,11 @@ import * as callControl from "../services/call-control.js";
 import * as waitlist from "../services/waitlist.js";
 import * as payments from "../services/payments.js";
 import * as routing from "../services/routing.js";
-import { saveIntake } from "../db/intake.js";
 import { searchFaq as faqSearch } from "../db/faq.js";
 import { createTicket } from "../db/tickets.js";
+import { findWaitlistById } from "../db/waitlist.js";
 import { upsertContact, findContactById } from "../db/contacts.js";
+import { findAppointmentById } from "../db/appointments.js";
 import { emitEvent } from "../services/events.js";
 import { audit } from "../db/audit.js";
 import {
@@ -40,9 +41,40 @@ import {
 } from "./extra-schemas.js";
 import { logger } from "../lib/logger.js";
 
+export type ToolContext = { callerPhone?: string; callerVerified?: boolean; trusted?: boolean };
+
+function hasCallerIdentity(context: ToolContext): boolean {
+  return Boolean(context.callerPhone && context.callerPhone.replace(/\D/g, "").length >= 7);
+}
+
+function phoneMatches(a: string, b: string): boolean {
+  const left = a.replace(/\D/g, "");
+  const right = b.replace(/\D/g, "");
+  // Compare the full normalized number. Last-10-digit matching can conflate
+  // different countries and is unsafe for identity authorization.
+  return left.length >= 7 && right.length >= 7 && left === right;
+}
+
+function canAccessAppointment(id: string, context: ToolContext): boolean {
+  if (context.trusted) return true;
+  // A provider-signed webhook authenticates the provider, not the caller.
+  // Caller ID alone is spoofable and is not sufficient for record access.
+  if (!context.callerVerified || !context.callerPhone) return false;
+  const appointment = findAppointmentById(id);
+  return Boolean(appointment && phoneMatches(appointment.contact_phone, context.callerPhone));
+}
+
+function canAccessContact(id: string, context: ToolContext): boolean {
+  if (context.trusted) return true;
+  if (!context.callerVerified || !context.callerPhone) return false;
+  const contact = findContactById(id);
+  return Boolean(contact && phoneMatches(contact.phone, context.callerPhone));
+}
+
 export async function handleTool(
   name: string,
-  args: unknown
+  args: unknown,
+  context: ToolContext = {}
 ): Promise<unknown> {
   const log = logger.child({ tool: name });
   try {
@@ -57,9 +89,11 @@ export async function handleTool(
       }
       case "book_appointment": {
         const a = bookAppointment.parse(args);
-        const result = await calendar.bookAppointment(a);
+        if (!context.trusted && !hasCallerIdentity(context)) return { ok: false, error: "caller_identity_unverified" };
+        const booking = context.callerPhone ? { ...a, contact: { ...a.contact, phone: context.callerPhone } } : a;
+        const result = await calendar.bookAppointment(booking);
         if (result.ok) {
-          await emitEvent("appointment.booked", {
+          await emitEvent(result.deposit_status === "pending" ? "appointment.deposit_pending" : "appointment.booked", {
             appointment_id: result.appointment.id,
           });
         }
@@ -67,10 +101,12 @@ export async function handleTool(
       }
       case "lookup_appointment": {
         const a = lookupAppointment.parse(args);
-        return calendar.lookupAppointment(a);
+        if (!context.trusted && (!context.callerVerified || !hasCallerIdentity(context))) return { ok: false, error: "caller_identity_unverified" };
+        return calendar.lookupAppointment({ ...a, phone: context.callerPhone || a.phone });
       }
       case "reschedule_appointment": {
         const a = rescheduleAppointment.parse(args);
+        if (!canAccessAppointment(a.appointment_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
         const result = await calendar.rescheduleAppointment(a);
         if (result.ok) {
           await emitEvent("appointment.rescheduled", {
@@ -81,6 +117,7 @@ export async function handleTool(
       }
       case "cancel_appointment": {
         const a = cancelAppointment.parse(args);
+        if (!canAccessAppointment(a.appointment_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
         const result = await calendar.cancelAppointment(a);
         if (result.ok) {
           await emitEvent("appointment.canceled", {
@@ -97,18 +134,22 @@ export async function handleTool(
       }
       case "find_contact": {
         const a = findContact.parse(args);
-        return crm.findContact(a);
+        if (!context.trusted && (!context.callerVerified || !hasCallerIdentity(context))) return { ok: false, error: "caller_identity_unverified" };
+        return crm.findContact({ ...a, phone: context.callerPhone || a.phone });
       }
       case "upsert_contact": {
         const a = upsertContactSchema.parse(args);
-        return crm.upsertContactService(a);
+        if (!context.trusted && (!context.callerVerified || !hasCallerIdentity(context))) return { ok: false, error: "caller_identity_unverified" };
+        return crm.upsertContactService({ ...a, phone: context.callerPhone || a.phone });
       }
       case "score_lead": {
         const a = scoreLead.parse(args);
+        if (!canAccessContact(a.contact_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
         return crm.scoreLead(a);
       }
       case "update_crm": {
         const a = updateCrm.parse(args);
+        if (!canAccessContact(a.contact_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
         const result = crm.updateCrm(a);
         if (a.outcome === "qualified_unbooked") {
           await emitEvent("lead.qualified", { contact_id: a.contact_id });
@@ -117,6 +158,7 @@ export async function handleTool(
       }
       case "send_confirmation": {
         const a = sendConfirmation.parse(args);
+        if (!canAccessAppointment(a.appointment_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
         return messaging.sendConfirmation(a);
       }
       case "transfer_call": {
@@ -131,23 +173,38 @@ export async function handleTool(
       }
       case "join_waitlist": {
         const a = joinWaitlist.parse(args);
-        const result = waitlist.joinWaitlist(a);
+        if (!context.trusted && !hasCallerIdentity(context)) return { ok: false, error: "caller_identity_unverified" };
+        const result = waitlist.joinWaitlist({ ...a, contact_phone: context.callerPhone || a.contact_phone });
         await emitEvent("waitlist.joined", { waitlist_id: result.entry.id });
         return result;
       }
       case "leave_waitlist": {
         const a = leaveWaitlist.parse(args);
+        if (!context.trusted && (!context.callerVerified || !hasCallerIdentity(context))) {
+          return { ok: false, error: "caller_identity_unverified" };
+        }
+        const entry = findWaitlistById(a.waitlist_id);
+        if (!entry || (!context.trusted && !phoneMatches(entry.contact_phone, context.callerPhone!))) {
+          return { ok: false, error: "not_found" };
+        }
         return waitlist.leaveWaitlist(a.waitlist_id);
       }
       case "list_waitlist": {
         const a = listWaitlist.parse(args ?? {});
+        if (!context.trusted) return { ok: false, error: "forbidden" };
         return waitlist.listWaitlist(a.service_id);
       }
       case "capture_intake": {
         const a = captureIntake.parse(args ?? {});
-        const record = saveIntake(a);
-        audit("intake.captured", { intake_id: record.id });
-        return { ok: true, intake: record };
+        if (!context.trusted && !hasCallerIdentity(context)) {
+          return { ok: false, error: "caller_identity_unverified" };
+        }
+        // Intake fields can contain health, insurance, and other sensitive data.
+        // Although field-level encryption now covers intake_records, PHI writes
+        // remain disabled until production migration, protected retention and
+        // consent controls have been independently verified.
+        void a;
+        return { ok: false, error: "phi_storage_not_supported" };
       }
       case "search_faq": {
         const a = searchFaq.parse(args);
@@ -160,11 +217,22 @@ export async function handleTool(
       }
       case "create_deposit_link": {
         const a = createDepositLink.parse(args);
+        if (!canAccessAppointment(a.appointment_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
         return payments.createDepositLink(a.appointment_id);
       }
       case "create_ticket": {
         const a = createTicketSchema.parse(args);
-        const ticket = createTicket(a);
+        if (!context.trusted && !hasCallerIdentity(context)) {
+          return { ok: false, error: "caller_identity_unverified" };
+        }
+        if (!context.trusted && a.contact_id && !canAccessContact(a.contact_id, context)) {
+          return { ok: false, error: "not_found" };
+        }
+        const ticket = createTicket(context.trusted ? a : {
+          ...a,
+          contact_phone: context.callerPhone,
+          contact_id: a.contact_id,
+        });
         await emitEvent("ticket.created", { ticket_id: ticket.id });
         audit("ticket.created", { ticket_id: ticket.id });
         return { ok: true, ticket };
@@ -172,6 +240,7 @@ export async function handleTool(
       case "set_language": {
         const a = setLanguage.parse(args);
         if (a.contact_id) {
+          if (!canAccessContact(a.contact_id, context)) return { ok: false, error: context.callerPhone ? "not_found" : "caller_identity_unverified" };
           const c = findContactById(a.contact_id);
           if (c) {
             upsertContact({

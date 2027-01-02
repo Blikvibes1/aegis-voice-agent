@@ -4,14 +4,15 @@
 import {
   findLatestBookedByPhone,
   markConfirmed,
-  cancel,
 } from "../db/appointments.js";
-import { listActiveWaitlist, markWaitlistBooked } from "../db/waitlist.js";
+import { cancelAppointment } from "./calendar.js";
+import { findOfferedWaitlistByPhone, markWaitlistBooked } from "../db/waitlist.js";
 import { upsertContact } from "../db/contacts.js";
 import { audit } from "../db/audit.js";
 import { emitEvent } from "./events.js";
 import { loadBusiness } from "./business.js";
 import { logger } from "../lib/logger.js";
+import { offerOpenSlot } from "./waitlist.js";
 
 function normalizeBody(body: string): string {
   return body.trim().toUpperCase().replace(/[^\w\s]/g, "");
@@ -25,7 +26,7 @@ export async function handleInboundSms(params: {
   const business = loadBusiness();
   const name = business.business.name;
 
-  if (text === "STOP" || text === "UNSUBSCRIBE") {
+  if (["STOP", "STOP ALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"].includes(text)) {
     upsertContact({
       phone: params.from,
       name: "SMS Contact",
@@ -49,22 +50,26 @@ export async function handleInboundSms(params: {
     const appt = findLatestBookedByPhone(params.from);
     if (!appt) {
       // Waitlist offer claim
-      const wl = listActiveWaitlist({ limit: 5 }).filter(
-        (w) =>
-          w.contact_phone.replace(/\D/g, "").slice(-10) ===
-          params.from.replace(/\D/g, "").slice(-10)
-      )[0];
-      if (wl && wl.status === "offered") {
-        markWaitlistBooked(wl.id);
+      const wl = findOfferedWaitlistByPhone(params.from);
+      if (wl && markWaitlistBooked(wl.id)) {
         audit("waitlist.claimed_sms", { waitlist_id: wl.id });
         return {
-          reply: `${name}: Thanks — we received your YES. Our team will finalize your slot shortly.`,
+          reply: name + ": Thanks — we received your YES. Our team will finalize your slot shortly.",
           action: "waitlist_claim",
         };
       }
       return {
         reply: `${name}: No upcoming appointment found to confirm.`,
         action: "none",
+      };
+    }
+    if (appt.deposit_required && appt.deposit_status !== "paid") {
+      const awaitingPayment = appt.deposit_status === "pending";
+      return {
+        reply: awaitingPayment && appt.deposit_url
+          ? `${name}: Your appointment is waiting for deposit payment. Complete it here: ${appt.deposit_url}`
+          : `${name}: Your deposit payment is ${appt.deposit_status}. Please contact our team for an updated payment link.`,
+        action: awaitingPayment ? "deposit_pending" : "deposit_action_required",
       };
     }
     markConfirmed(appt.id);
@@ -84,7 +89,24 @@ export async function handleInboundSms(params: {
         action: "none",
       };
     }
-    cancel(appt.id, "sms_no");
+    if (appt.deposit_status === "paid") {
+      return {
+        reply: `${name}: This appointment has a paid deposit. Please contact our team to arrange cancellation and refund.`,
+        action: "refund_contact_required",
+      };
+    }
+    const canceled = await cancelAppointment({ appointment_id: appt.id, reason: "sms_no" });
+    if (!canceled.ok) {
+      return {
+        reply: `${name}: We could not cancel the appointment automatically. Please contact our team.`,
+        action: "cancel_failed",
+      };
+    }
+    await offerOpenSlot({
+      service_id: appt.service_id,
+      start_iso: appt.start_iso,
+      location_id: appt.location_id ?? undefined,
+    });
     audit("appointment.canceled_sms", { appointment_id: appt.id });
     await emitEvent("appointment.canceled", {
       appointment_id: appt.id,
@@ -96,7 +118,7 @@ export async function handleInboundSms(params: {
     };
   }
 
-  logger.info("inbound sms unhandled", { from: params.from, body: params.body });
+  logger.info("inbound sms unhandled", { body_length: params.body.length });
   return {
     reply: `${name}: Reply YES, NO, HELP, or STOP.`,
     action: "unknown",

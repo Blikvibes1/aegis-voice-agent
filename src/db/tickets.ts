@@ -1,5 +1,6 @@
 import { getDb, nowIso, newId } from "./client.js";
 import { getTenantId } from "../lib/tenant.js";
+import { optionalFieldEncryptionFromEnv } from "../security/field-encryption.js";
 
 export type Ticket = {
   id: string;
@@ -16,6 +17,21 @@ export type Ticket = {
   updated_at: string;
 };
 
+type TicketRow = Ticket;
+
+function aad(column: string, id: string): string { return `tickets.${column}:${id}`; }
+
+function mapRow(row: TicketRow): Ticket {
+  const encryption = optionalFieldEncryptionFromEnv();
+  const read = (column: string, value: string | null) => value === null ? null : encryption ? encryption.decrypt(value, aad(column, row.id)) : value;
+  return { ...row, contact_phone: read("contact_phone", row.contact_phone), contact_name: read("contact_name", row.contact_name), subject: read("subject", row.subject)!, body: read("body", row.body)! };
+}
+
+function stored(column: string, id: string, value: string | null): string | null {
+  if (value === null) return null;
+  const encryption = optionalFieldEncryptionFromEnv();
+  return encryption ? encryption.encrypt(value, aad(column, id)) : value;
+}
 export function createTicket(input: {
   contact_id?: string;
   contact_phone?: string;
@@ -38,16 +54,16 @@ export function createTicket(input: {
       id,
       getTenantId(),
       input.contact_id ?? null,
-      input.contact_phone ?? null,
-      input.contact_name ?? null,
+      stored("contact_phone", id, input.contact_phone ?? null),
+      stored("contact_name", id, input.contact_name ?? null),
       input.source ?? "voicemail",
-      input.subject,
-      input.body,
+      stored("subject", id, input.subject)!,
+      stored("body", id, input.body)!,
       input.assigned_staff_id ?? null,
       ts,
       ts
     );
-  return getDb().prepare("SELECT * FROM tickets WHERE id = ?").get(id) as Ticket;
+  return mapRow(getDb().prepare("SELECT * FROM tickets WHERE id = ?").get(id) as TicketRow);
 }
 
 export function listTickets(opts?: {
@@ -62,7 +78,7 @@ export function listTickets(opts?: {
   }
   sql += ` ORDER BY created_at DESC LIMIT ?`;
   args.push(opts?.limit ?? 50);
-  return getDb().prepare(sql).all(...(args as never[])) as Ticket[];
+  return (getDb().prepare(sql).all(...(args as never[])) as TicketRow[]).map(mapRow);
 }
 
 export function updateTicketStatus(
@@ -74,9 +90,6 @@ export function updateTicketStatus(
       `UPDATE tickets SET status = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`
     )
     .run(status, nowIso(), id, getTenantId());
-  return (
-    (getDb()
-      .prepare("SELECT * FROM tickets WHERE id = ? AND tenant_id = ?")
-      .get(id, getTenantId()) as Ticket | undefined) ?? null
-  );
+  const row = getDb().prepare("SELECT * FROM tickets WHERE id = ? AND tenant_id = ?").get(id, getTenantId()) as TicketRow | undefined;
+  return row ? mapRow(row) : null;
 }

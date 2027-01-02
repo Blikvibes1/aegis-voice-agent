@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -14,42 +17,45 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-      - run: npm ci || npm install
+      - run: npm ci
+      - name: Dependency audit report
+        run: |
+          npm audit --json > npm-audit.json || true
+          node -e 'const fs=require("node:fs"); try { const a=JSON.parse(fs.readFileSync("npm-audit.json","utf8")); const v=a.vulnerabilities||{}; for (const [name,item] of Object.entries(v)) console.log(JSON.stringify({name,severity:item.severity,isDirect:item.isDirect,range:item.range,nodes:item.nodes,fixAvailable:item.fixAvailable,via:item.via})); console.log("Audit totals:", JSON.stringify(a.metadata?.vulnerabilities||{})); } catch (e) { console.log("Audit report unavailable:",e.message); process.exitCode=0; }'
+          npm ls openai zod @hono/node-server --all || true
       - run: npm run typecheck
+      - name: Build production Docker image
+        run: docker build --tag aegis-voice-agent:ci .
       - name: Unit tests
         env:
-          OPENAI_API_KEY: test-key-ci
           NODE_ENV: test
           TENANT_ID: northline
         run: npm test
-      - name: Compose prompts
+      - name: Verify unsafe sample configuration is blocked by go-live checks
         env:
-          OPENAI_API_KEY: test-key-ci
+          NODE_ENV: test
+          TENANT_ID: northline
+        run: |
+          set +e
+          npm run go-live-check > go-live-check.log 2>&1
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            cat go-live-check.log
+            echo "Expected the unsafe sample configuration to be blocked."
+            exit 1
+          fi
+          for check in phi_storage_supported intake_storage_supported legacy_intake_data_secured telephony_webhook_security elevenlabs_llm_gateway recording_consent_enforced required_deposit_payments payment_webhook_reconciliation voice_configured call_transfer_supported; do
+            if ! grep -q "$check" go-live-check.log; then
+              cat go-live-check.log
+              echo "Missing expected go-live blocker: $check"
+              exit 1
+            fi
+          done
+      - name: Compose prompts
         run: npm run compose
       - name: Eval (heuristic)
         env:
-          OPENAI_API_KEY: test-key-ci
           NODE_ENV: test
           EVAL_MODE: heuristic
-        run: npm run eval
-
-  eval-live:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' && vars.RUN_LIVE_EVAL == 'true'
-    needs: test
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci || npm install
-      - name: Live eval
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          NODE_ENV: test
-          EVAL_MODE: live
-          TENANT_ID: northline
         run: npm run eval

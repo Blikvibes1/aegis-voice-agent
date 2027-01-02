@@ -232,7 +232,7 @@ export function generateOpenSlots(opts: {
     const closeMin = hmToMinutes(dayHours.close);
     if (closeMin <= openMin) continue;
 
-    for (let mins = openMin; mins + opts.durationMin <= closeMin; mins += interval) {
+    for (let mins = openMin; mins + opts.durationMin + buffer <= closeMin; mins += interval) {
       if (slots.length >= maxSlots) break;
       const h = Math.floor(mins / 60);
       const m = mins % 60;
@@ -253,6 +253,7 @@ export function generateOpenSlots(opts: {
       );
       const startIso = start.toISOString();
       const endIso = end.toISOString();
+      if (end.getTime() > endMs) continue;
       if (opts.isFree(startIso, endIso)) {
         slots.push(startIso);
       }
