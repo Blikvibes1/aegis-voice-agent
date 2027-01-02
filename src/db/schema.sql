@@ -254,6 +254,19 @@ CREATE TABLE IF NOT EXISTS outbound_calls (
 CREATE INDEX IF NOT EXISTS idx_outbound_calls_campaign ON outbound_calls(tenant_id, campaign_id, status);
 
 
+-- Cross-process leases for session turns and scheduled jobs. Leases are
+-- renewed by owners and can be reclaimed after expiry if a process crashes.
+CREATE TABLE IF NOT EXISTS distributed_locks (
+  tenant_id TEXT NOT NULL,
+  lock_key TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, lock_key)
+);
+CREATE INDEX IF NOT EXISTS idx_distributed_locks_expiry
+  ON distributed_locks(expires_at);
+
 -- Explicit, provider-scoped recording notice decisions. A pending or denied
 -- decision never authorizes transcript/recording persistence or call processing.
 CREATE TABLE IF NOT EXISTS call_consents (
