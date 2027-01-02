@@ -72,6 +72,7 @@ try {
   assert.equal(bookedSuccess.deposit_status, "pending");
   assert.equal(bookedSuccess.payment_url, "https://checkout.stripe.com/c/pay/session_001");
   assert.equal(bookedSuccess.appointment.deposit_status, "pending");
+  assert.equal(bookedSuccess.appointment.deposit_required, true);
   assert.equal(bookedSuccess.appointment.deposit_session_id, "cs_test_aegis_001");
   assert.equal(bookedSuccess.appointment.deposit_amount_cents, 5000);
   assert.equal(bookedSuccess.appointment.deposit_currency, "usd");
