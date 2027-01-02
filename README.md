@@ -13,7 +13,7 @@
 - Multi-location + staff routing (service / language / VIP)
 - Deposit-link generation (Stripe or template); payment settlement/reconciliation is not implemented
 - Persistent outbound webhook outbox (Zapier/Make) with bounded retries, atomic worker leases and stable delivery IDs; delivery is at-least-once, so receivers should deduplicate by `X-Aegis-Event-Id`
-- SQLite-backed cross-process leases for session turns and scheduled jobs (same-host/local-database deployment)
+- SQLite-backed cross-process leases for session turns and scheduled jobs, plus persistent tenant-scoped API rate limits (same-host/local-database deployment)
 - Role-based API keys
 - Owner **dashboard** + **test chat** in the browser
 - Twilio inbound recording disclosure with explicit DTMF consent gate before AEGIS processes speech (provider-level recording settings remain separate)
