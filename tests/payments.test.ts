@@ -3,6 +3,7 @@ import { openMemoryDb, closeDb, getDb } from "../src/db/client.js";
 import { resetEnvCache } from "../src/config/env.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import { bookAppointment, cancelAppointment } from "../src/services/calendar.js";
+import { createAppointment, setDepositInfo, markConfirmed } from "../src/db/appointments.js";
 import { createDepositLink } from "../src/services/payments.js";
 
 const keys = ["NODE_ENV", "TENANT_ID", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "PUBLIC_BASE_URL"];
@@ -78,7 +79,20 @@ try {
   assert.equal(bookedSuccess.appointment.deposit_session_id, "cs_test_aegis_001");
   assert.equal(bookedSuccess.appointment.deposit_amount_cents, 5000);
   assert.equal(bookedSuccess.appointment.deposit_currency, "usd");
+  assert.throws(() => markConfirmed(bookedSuccess.appointment.id), /deposit_not_paid/,
+    "mandatory deposit appointment cannot be confirmed before settlement");
   assert.equal(stripeRequests, 1);
+
+  const optionalAppointment = createAppointment({
+    service_id: "follow_up",
+    start_iso: "2030-01-02T18:00:00.000Z",
+    end_iso: "2030-01-02T18:30:00.000Z",
+    contact_name: "Optional Deposit Caller",
+    contact_phone: "+15550002222",
+  });
+  setDepositInfo(optionalAppointment.id, "pending", "https://example.test/optional", { required: false });
+  assert.equal(markConfirmed(optionalAppointment.id).status, "confirmed",
+    "optional deposits do not block appointment confirmation");
 
   const existing = await createDepositLink(bookedSuccess.appointment.id);
   assert.equal(existing.ok, true);
