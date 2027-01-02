@@ -77,6 +77,7 @@ export function runRetentionPurge(): {
   transcripts: number;
   audit: number;
   outbound_webhooks: number;
+  payment_webhook_events: number;
 } {
   const env = getEnv();
   const tenant = getTenantId();
@@ -103,13 +104,20 @@ export function runRetentionPurge(): {
       `DELETE FROM outbound_webhooks WHERE tenant_id = ? AND status IN (?, ?, ?, ?) AND created_at < ?`
     )
     .run(tenant, "delivered", "dead_letter", "failed", "error", webhookCutoff);
+  const p = getDb()
+    .prepare(
+      `DELETE FROM payment_webhook_events
+        WHERE tenant_id = ? AND status IN (?, ?, ?) AND processed_at < ?`
+    )
+    .run(tenant, "processed", "ignored", "rejected", aCut);
 
   const result = {
     transcripts: Number(t.changes) || 0,
     audit: Number(a.changes) || 0,
     outbound_webhooks: Number(w.changes) || 0,
+    payment_webhook_events: Number(p.changes) || 0,
   };
-  if (result.transcripts || result.audit || result.outbound_webhooks) {
+  if (result.transcripts || result.audit || result.outbound_webhooks || result.payment_webhook_events) {
     logger.info("retention purge", { ...result, at: nowIso() });
   }
   return result;
