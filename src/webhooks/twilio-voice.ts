@@ -103,7 +103,7 @@ export async function twilioVoiceInbound(c: Context) {
       const notice = escapeXml(recordingConsentPrompt());
       return twiml(
         `<Gather input="dtmf" numDigits="1" action="${escapeXml(gatherUrl)}" method="POST" timeout="8">
-          <Say voice="Polly.Joanna">${notice} Press 1 to agree and continue. Press 2 to decline.</Say>
+          <Say voice="Polly.Joanna">${notice}</Say>
         </Gather>
         <Say voice="Polly.Joanna">No consent was received. Goodbye.</Say><Hangup/>`
       );
