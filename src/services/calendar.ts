@@ -311,6 +311,9 @@ export async function rescheduleAppointment(params: {
 > {
   const existing = findAppointmentById(params.appointment_id);
   if (!existing) return { ok: false, error: "not_found" };
+  if (existing.deposit_status && existing.deposit_status !== "paid") {
+    return { ok: false, error: "deposit_not_paid" };
+  }
   const svc = getService(existing.service_id);
   if (!svc) return { ok: false, error: "unknown_service" };
 
