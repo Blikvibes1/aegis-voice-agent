@@ -56,6 +56,7 @@ const envSchema = z.object({
   POSTMARK_SERVER_TOKEN: z.string().optional(),
 
   STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
   PAYMENT_LINK_TEMPLATE: z.string().optional(),
   REVIEW_URL: z.string().optional(),
 
