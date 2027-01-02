@@ -11,6 +11,9 @@ import { logger } from "../lib/logger.js";
 
 export type AppEvent =
   | "appointment.booked"
+  | "appointment.deposit_pending"
+  | "appointment.deposit_paid"
+  | "appointment.deposit_failed"
   | "appointment.canceled"
   | "appointment.rescheduled"
   | "appointment.confirmed"
