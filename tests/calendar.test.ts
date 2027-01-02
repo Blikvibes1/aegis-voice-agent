@@ -96,7 +96,7 @@ if (avail.ok) {
   });
   assert.equal(depositBlocked.ok, false);
   if (!depositBlocked.ok) {
-    assert.equal(depositBlocked.error, "deposit_verification_not_supported");
+    assert.equal(depositBlocked.error, "payment_webhook_not_configured");
   }
   // This suite tests calendar mechanics independently after confirming that
   // production config fails closed when deposit settlement cannot be verified.
