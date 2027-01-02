@@ -11,7 +11,7 @@
 - SMS + email confirmations; YES/NO SMS replies; review requests
 - Waitlist fill on cancel
 - Multi-location + staff routing (service / language / VIP)
-- Deposit-link generation (Stripe or template); payment settlement/reconciliation is not implemented
+- Deposit-required bookings use Stripe Checkout plus a signed, idempotent settlement webhook; static templates are informational only and refunds are not implemented
 - Persistent outbound webhook outbox (Zapier/Make) with bounded retries, atomic worker leases and stable delivery IDs; delivery is at-least-once, so receivers should deduplicate by `X-Aegis-Event-Id`
 - SQLite-backed cross-process leases for session turns and scheduled jobs, plus persistent tenant-scoped API rate limits (same-host/local-database deployment)
 - Role-based API keys
@@ -57,7 +57,7 @@ docker compose up --build -d
 
 ## Production
 
-See `docs/GO_LIVE.md`. This build is not currently production-certified for healthcare/PHI workloads. Application-level field encryption covers mapped data in 13 tables, but production legacy migration, backup/restore verification, protected retention, provider-side recording consent (ElevenLabs recording must remain disabled until independently configured), residual export/log review and provider processing have not been verified. SQLite cross-process leases require all app processes to share one local database file on the same host; multi-host/network-filesystem deployment is not supported. Sensitive intake writes remain disabled. Do not process PHI with this build.
+See `docs/GO_LIVE.md`. This build is not currently production-certified for healthcare/PHI workloads. Application-level field encryption covers mapped data in 13 tables, but production legacy migration, backup/restore verification, protected retention, provider-side recording consent (ElevenLabs recording must remain disabled until independently configured), residual export/log review and provider processing have not been verified. SQLite cross-process leases require all app processes to share one local database file on the same host; multi-host/network-filesystem deployment is not supported. Sensitive intake writes remain disabled. Deposit settlement has not been live-tested and paid-deposit refunds are not supported. Do not process PHI with this build.
 
 Before any production use, you still need:
 
