@@ -21,6 +21,8 @@ import {
 } from "./business.js";
 import { audit } from "../db/audit.js";
 import { logger } from "../lib/logger.js";
+import { getEnv } from "../config/env.js";
+import { createDepositLink, expireDepositSession } from "./payments.js";
 import { generateOpenSlots, parseHoursConfig, isWithinBusinessHours } from "../lib/hours.js";
 import { overlapsBusy } from "./google-calendar.js";
 import { getLocation, type StaffMember, type LocationDef } from "./routing.js";
@@ -125,7 +127,7 @@ export async function bookAppointment(params: {
   };
   notes?: string;
 }): Promise<
-  | { ok: true; appointment: Appointment }
+  | { ok: true; appointment: Appointment; payment_url?: string; deposit_status?: string }
   | { ok: false; error: string }
 > {
   const svc = getService(params.service_id);
@@ -140,9 +142,8 @@ export async function bookAppointment(params: {
     staff?: StaffMember[];
     locations?: LocationDef[];
   };
-  if (business.policy.deposit_required) {
-    // A payment link is not proof of settlement. Until a verified payment
-    // webhook/reconciliation flow exists, do not confirm a deposit-required booking.
+  const depositRequired = Boolean(business.policy.deposit_required);
+  if (depositRequired && (!getEnv().STRIPE_SECRET_KEY || !getEnv().STRIPE_WEBHOOK_SECRET)) {
     return { ok: false, error: "deposit_verification_not_supported" };
   }
   const configuredLocations = (business.locations || []) as Array<{ id: string }>;
@@ -209,6 +210,16 @@ export async function bookAppointment(params: {
       provider_id: params.provider_id,
     });
 
+    let depositLink: { url: string; session_id?: string } | null = null;
+    if (depositRequired) {
+      const payment = await createDepositLink(appointment.id);
+      if (!payment.ok) {
+        cancel(appointment.id, "deposit_link_failed");
+        return { ok: false, error: payment.error };
+      }
+      depositLink = { url: payment.url, session_id: payment.session_id };
+    }
+
     if (externalCalendarEnabled()) {
       const eventId = await createExternalEvent({
         summary: `${svc.name} — ${params.contact.name}`,
@@ -228,16 +239,18 @@ export async function bookAppointment(params: {
         timezone: business.business.timezone,
       });
       if (!eventId) {
+        if (depositLink?.session_id) await expireDepositSession(depositLink.session_id);
         cancel(appointment.id, "external_calendar_sync_failed");
         return { ok: false, error: "calendar_sync_failed" };
       }
       setExternalEventId(appointment.id, eventId);
     }
 
-    audit("appointment.booked", {
+    audit(depositLink ? "appointment.deposit_pending" : "appointment.booked", {
       appointment_id: appointment.id,
       service_id: params.service_id,
       start_iso: params.start_iso,
+      deposit_required: Boolean(depositLink),
     });
 
     logger.info("appointment booked", {
@@ -245,7 +258,11 @@ export async function bookAppointment(params: {
       service_id: params.service_id,
     });
 
-    return { ok: true, appointment: findAppointmentById(appointment.id)! };
+    return {
+      ok: true,
+      appointment: findAppointmentById(appointment.id)!,
+      ...(depositLink ? { payment_url: depositLink.url, deposit_status: "pending" } : {}),
+    };
   } catch (err) {
     if (err instanceof ConflictError) return { ok: false, error: "slot_taken" };
     throw err;
