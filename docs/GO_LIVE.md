@@ -8,7 +8,7 @@ The following capabilities remain unsupported and must not be represented as wor
 
 - Production PHI release: application-level field encryption now covers mapped fields in 13 tables, but production legacy migration, backup/restore verification, protected retention, key recovery/rotation rehearsal, residual export/log paths and provider processing have not been independently verified.
 - Sensitive intake writes (disabled in the tool handler).
-- Recording notice/consent enforcement in provider call flows.
+- Recording consent is enforced for the Twilio inbound voice bridge before AEGIS processes caller speech. ElevenLabs platform recording remains outside AEGIS control; disable ElevenLabs recording unless its own provider-side consent flow is configured and live-tested. Other providers are not covered by the Twilio gate.
 - ElevenLabs native call transfer must be configured and live-tested before it is treated as supported; the AEGIS fallback transfer handler remains unavailable.
 - Verified payment webhook settlement and reconciliation.
 - Provider-to-tenant routing for multi-tenant telephony webhooks.
@@ -38,6 +38,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 ## 3. Integrations
 
 - [ ] **Voice platform**: configure ElevenLabs Agents with the AEGIS custom-LLM gateway and a supported phone/SIP integration; test inbound calls end-to-end
+- [ ] **ElevenLabs recording**: keep provider-side call recording disabled unless the ElevenLabs agent's native consent behavior has been separately configured and live-tested; AEGIS cannot set or verify this platform toggle
 - [ ] **Transfer**: configure ElevenLabs native transfer_to_number rules for approved staff destinations and complete a real transfer test before setting ELEVENLABS_TRANSFER_CONFIGURED=true
 - [ ] Legacy Vapi, Retell or Twilio webhooks must still have their provider signature secrets configured when used
 - [ ] **SMS**: Twilio from a verified number; review opt-in/opt-out and applicable consent requirements
@@ -70,7 +71,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 ## Explicitly unsupported
 
 - Healthcare/PHI processing until production migration, backup/restore, protected retention, consent, residual data-path review, provider processing and required contractual safeguards are verified.
-- Recording consent enforcement.
+- ElevenLabs platform recording consent enforcement; keep recording disabled until provider-side consent is separately configured and live-tested. Twilio inbound AEGIS call processing is gated by DTMF consent, but this does not control external Twilio Console recording policies or other providers.
 - Direct AEGIS fallback transfer_call handling; ElevenLabs native transfer is supported only after configuration and a successful live test.
 - Payment settlement reconciliation.
 - Multi-tenant telephony routing.
