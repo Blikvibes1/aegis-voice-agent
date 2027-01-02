@@ -68,8 +68,8 @@ export async function createDepositLink(appointment_id: string): Promise<
     try {
       const params = new URLSearchParams();
       params.set("mode", "payment");
-      params.set("success_url", `${env.PUBLIC_BASE_URL}/admin/dashboard?paid=1`);
-      params.set("cancel_url", `${env.PUBLIC_BASE_URL}/admin/dashboard?paid=0`);
+      params.set("success_url", `${env.PUBLIC_BASE_URL}/admin/dashboard?checkout=returned`);
+      params.set("cancel_url", `${env.PUBLIC_BASE_URL}/admin/dashboard?checkout=canceled`);
       params.set(
         "line_items[0][price_data][currency]",
         currency
