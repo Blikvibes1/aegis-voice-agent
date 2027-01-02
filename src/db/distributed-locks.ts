@@ -14,7 +14,11 @@ export type DistributedLockOptions = {
 function tryAcquire(tenantId: string, key: string, owner: string, leaseMs: number): boolean {
   const now = nowIso();
   const expiresAt = new Date(Date.now() + leaseMs).toISOString();
-  const result = getDb().prepare(
+  const database = getDb();
+  // Opportunistically remove abandoned keys from crashed processes. Active
+  // leases are never touched, and the following UPSERT remains the atomic claim.
+  database.prepare("DELETE FROM distributed_locks WHERE expires_at <= ?").run(now);
+  const result = database.prepare(
     `INSERT INTO distributed_locks (tenant_id, lock_key, owner, expires_at, updated_at)
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(tenant_id, lock_key) DO UPDATE SET
