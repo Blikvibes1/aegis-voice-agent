@@ -63,7 +63,7 @@ export async function handleInboundSms(params: {
         action: "none",
       };
     }
-    if (appt.deposit_status && appt.deposit_status !== "paid") {
+    if (appt.deposit_required && appt.deposit_status !== "paid") {
       const awaitingPayment = appt.deposit_status === "pending";
       return {
         reply: awaitingPayment && appt.deposit_url
