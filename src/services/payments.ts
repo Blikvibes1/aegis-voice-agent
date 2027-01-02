@@ -15,6 +15,15 @@ export async function createDepositLink(appointment_id: string): Promise<
 > {
   const appt = findAppointmentById(appointment_id);
   if (!appt) return { ok: false, error: "not_found" };
+  if (appt.deposit_status === "paid") return { ok: false, error: "deposit_already_paid" };
+  if (appt.deposit_status === "pending" && appt.deposit_url) {
+    return {
+      ok: true,
+      url: appt.deposit_url,
+      mode: "existing",
+      session_id: appt.deposit_session_id ?? undefined,
+    };
+  }
 
   const env = getEnv();
   const business = loadBusiness() as ReturnType<typeof loadBusiness> & {
