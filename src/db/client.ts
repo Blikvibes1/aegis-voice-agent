@@ -83,6 +83,7 @@ function migrate(database: DatabaseSync): void {
     ensureCol("appointments", "review_sent_at", "TEXT");
     ensureCol("appointments", "external_event_id", "TEXT");
     ensureCol("appointments", "deposit_status", "TEXT");
+    ensureCol("appointments", "deposit_required", "INTEGER NOT NULL DEFAULT 0");
     ensureCol("appointments", "deposit_url", "TEXT");
     ensureCol("appointments", "deposit_session_id", "TEXT");
     ensureCol("appointments", "deposit_paid_at", "TEXT");
