@@ -25,6 +25,10 @@ export type Appointment = {
   review_sent_at: string | null;
   deposit_status: string | null;
   deposit_url: string | null;
+  deposit_session_id: string | null;
+  deposit_paid_at: string | null;
+  deposit_amount_cents: number | null;
+  deposit_currency: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -45,6 +49,10 @@ function mapRow(r: ApptRow): Appointment {
     contact_email: read("contact_email", r.contact_email),
     notes: read("notes", r.notes),
     deposit_url: read("deposit_url", r.deposit_url),
+    deposit_session_id: r.deposit_session_id ?? null,
+    deposit_paid_at: r.deposit_paid_at ?? null,
+    deposit_amount_cents: r.deposit_amount_cents ?? null,
+    deposit_currency: r.deposit_currency ?? null,
     contact_id: r.contact_id ?? null,
     reminder_sent_at: r.reminder_sent_at ?? null,
     external_event_id: r.external_event_id ?? null,
@@ -385,16 +393,32 @@ export function markReviewSent(appointmentId: string): void {
 export function setDepositInfo(
   appointmentId: string,
   status: string,
-  url: string | null
+  url: string | null,
+  details?: { session_id?: string; amount_cents?: number; currency?: string }
 ): void {
   const encryption = optionalFieldEncryptionFromEnv();
   const storedUrl = url === null ? null : encryption ? encryption.encrypt(url, aad("deposit_url", appointmentId)) : url;
   getDb()
     .prepare(
-      `UPDATE appointments SET deposit_status = ?, deposit_url = ?, updated_at = ?
+      `UPDATE appointments SET
+         deposit_status = ?,
+         deposit_url = ?,
+         deposit_session_id = COALESCE(?, deposit_session_id),
+         deposit_amount_cents = COALESCE(?, deposit_amount_cents),
+         deposit_currency = COALESCE(?, deposit_currency),
+         updated_at = ?
        WHERE id = ? AND tenant_id = ?`
     )
-    .run(status, storedUrl, nowIso(), appointmentId, getTenantId());
+    .run(
+      status,
+      storedUrl,
+      details?.session_id ?? null,
+      details?.amount_cents ?? null,
+      details?.currency?.toLowerCase() ?? null,
+      nowIso(),
+      appointmentId,
+      getTenantId()
+    );
 }
 
 export function listDueReviews(beforeIso: string, afterIso: string): Appointment[] {
