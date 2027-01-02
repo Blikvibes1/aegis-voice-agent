@@ -12,7 +12,7 @@ The following release limitations remain and must not be represented as fully su
 - ElevenLabs native call transfer must be configured and live-tested before it is treated as supported; the AEGIS fallback transfer handler remains unavailable.
 - Verified payment webhook settlement and reconciliation.
 - Provider-to-tenant routing for multi-tenant telephony webhooks.
-- Cross-process coordination for the general reminder/review/session jobs; webhook delivery itself now uses a persistent SQLite outbox with atomic leases and bounded at-least-once retries.
+- SQLite-backed leases now coordinate session turns and scheduled reminder/review/retention jobs across processes sharing the same local database file. Multi-host coordination and SQLite on network filesystems are not supported; use a single host/local persistent volume.
 
 The go-live checker intentionally fails when these requirements apply. Do not bypass it by changing compliance flags or removing configured transfer/deposit requirements.
 
@@ -65,7 +65,7 @@ The go-live checker intentionally fails when these requirements apply. Do not by
 - [ ] Backup SQLite daily and test restoration
 - [ ] Monitor outbound webhook retry/dead-letter status; receivers should deduplicate the stable `X-Aegis-Event-Id` header because delivery is at-least-once
 - [ ] Set `OUTBOUND_WEBHOOK_RETENTION_DAYS` to the approved retention period (default 90 days); delivered/dead-letter history is purged after this period, while queued/retry rows are preserved
-- [ ] Run a single server instance only; its embedded scheduler already runs jobs. Do not also run the standalone jobs worker or additional server replicas until cross-process job/session coordination is implemented
+- [ ] Keep all processes using the SQLite database on one host and the same local persistent volume. The server and standalone jobs worker may run together because scheduled jobs and session turns now use SQLite leases; do not mount the WAL database over a network filesystem or run multiple hosts against it.
 - [ ] Define data retention and deletion for every stored data category
 
 ## Explicitly unsupported
