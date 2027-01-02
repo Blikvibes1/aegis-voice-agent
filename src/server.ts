@@ -32,13 +32,14 @@ import { rateLimit, sweepRateLimitBuckets } from "./middleware/rate-limit.js";
 import { tenantMiddleware } from "./middleware/tenant.js";
 import { loadBusiness, listTenantIds } from "./services/business.js";
 import { adminRoutes } from "./admin/routes.js";
+import { runTenantMaintenance } from "./jobs/maintenance.js";
 import { setDefaultTenant, runWithTenantAsync } from "./lib/tenant.js";
-import { runReminders, runNoShowSweep } from "./jobs/reminders.js";
-import { runReviewRequests } from "./jobs/reviews.js";
-import { runRetentionPurge } from "./services/compliance.js";
-import { purgeExpiredCallerVerifications } from "./services/caller-verification.js";
-import { dispatchDueOutboundWebhooks } from "./services/events.js";
-import { purgeExpiredCallConsents } from "./services/call-consent.js";
+
+
+
+
+
+
 
 const MAX_BODY = 64 * 1024;
 
@@ -385,13 +386,7 @@ async function main() {
         sweepRateLimitBuckets();
         for (const tid of listTenantIds()) {
           await runWithTenantAsync(tid, async () => {
-            purgeExpiredCallerVerifications();
-            purgeExpiredCallConsents();
-            await dispatchDueOutboundWebhooks(20);
-            await runReminders(24);
-            await runNoShowSweep();
-            await runReviewRequests();
-            runRetentionPurge();
+            await runTenantMaintenance();
           });
         }
       } catch (err) {
