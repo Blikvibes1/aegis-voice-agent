@@ -21,8 +21,15 @@ export async function createDepositLink(appointment_id: string): Promise<
     payments?: { deposit_amount_cents?: number; stripe_price_id?: string; currency?: string };
   };
 
-  // Static template fallback
-  if (env.PAYMENT_LINK_TEMPLATE) {
+  const depositRequired = Boolean(business.policy?.deposit_required);
+  // A static link cannot prove settlement. Required deposits need both a
+  // Stripe Checkout session and a verified webhook signing secret.
+  if (depositRequired && (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET)) {
+    return { ok: false, error: "payment_webhook_not_configured" };
+  }
+
+  // Static template fallback is only informational for non-required deposits.
+  if (!depositRequired && env.PAYMENT_LINK_TEMPLATE) {
     const url = env.PAYMENT_LINK_TEMPLATE.replace(
       "{appointment_id}",
       appointment_id
@@ -54,8 +61,11 @@ export async function createDepositLink(appointment_id: string): Promise<
         String(amount)
       );
       params.set("line_items[0][quantity]", "1");
+      params.set("client_reference_id", appointment_id);
       params.set("metadata[appointment_id]", appointment_id);
       params.set("metadata[tenant_id]", appt.tenant_id);
+      params.set("payment_intent_data[metadata][appointment_id]", appointment_id);
+      params.set("payment_intent_data[metadata][tenant_id]", appt.tenant_id);
 
       const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {
         method: "POST",
@@ -69,13 +79,16 @@ export async function createDepositLink(appointment_id: string): Promise<
       if (!res.ok) {
         logger.error("stripe session failed", {
           status: res.status,
-          body: await res.text(),
         });
         return { ok: false, error: "stripe_error" };
       }
-      const data = (await res.json()) as { url?: string };
-      if (!data.url) return { ok: false, error: "stripe_no_url" };
-      setDepositInfo(appointment_id, "pending", data.url);
+      const data = (await res.json()) as { id?: string; url?: string };
+      if (!data.url || !data.id) return { ok: false, error: "stripe_no_url" };
+      setDepositInfo(appointment_id, "pending", data.url, {
+        session_id: data.id,
+        amount_cents: amount,
+        currency,
+      });
       audit("payment.deposit_link", { appointment_id, mode: "stripe" });
       return { ok: true, url: data.url, mode: "stripe" };
     } catch (err) {
@@ -86,5 +99,5 @@ export async function createDepositLink(appointment_id: string): Promise<
     }
   }
 
-  return { ok: false, error: "payments_not_configured" };
+  return { ok: false, error: depositRequired ? "payment_webhook_not_configured" : "payments_not_configured" };
 }
