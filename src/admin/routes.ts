@@ -35,6 +35,7 @@ import {
 import { getComplianceReport, runRetentionPurge } from "../services/compliance.js";
 import { offerOpenSlot } from "../services/waitlist.js";
 import { withDistributedLock } from "../db/distributed-locks.js";
+import { runUnpaidDepositCleanup } from "../jobs/deposit-cleanup.js";
 
 function boundedLimit(value: string | undefined, fallback = 50, maximum = 200): number {
   const parsed = Number(value ?? fallback);
@@ -291,6 +292,7 @@ export function adminRoutes(): Hono {
   app.post("/jobs/no-shows", async (c) => runManualJob(c, "no-show-sweep", () => runNoShowSweep()));
   app.post("/jobs/reviews", async (c) => runManualJob(c, "review-requests", () => runReviewRequests()));
   app.post("/jobs/retention", async (c) => runManualJob(c, "retention-purge", () => runRetentionPurge()));
+  app.post("/jobs/deposit-cleanup", async (c) => runManualJob(c, "unpaid-deposit-cleanup", () => runUnpaidDepositCleanup()));
 
   return app;
 }
