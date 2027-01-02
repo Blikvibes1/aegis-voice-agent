@@ -29,7 +29,7 @@ export async function runUnpaidDepositCleanup(): Promise<{
     await emitEvent("appointment.canceled", { appointment_id: appointment.id });
     canceled += 1;
   }
-  recordJobRun("unpaid_deposit_cleanup", "ok", { canceled, failed });
+  recordJobRun("unpaid_deposit_cleanup", failed ? "partial" : "ok", { canceled, failed });
   logger.info("unpaid deposit cleanup complete", { canceled, failed });
   return { ok: true, canceled, failed };
 }
