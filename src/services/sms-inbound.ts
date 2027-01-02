@@ -4,8 +4,8 @@
 import {
   findLatestBookedByPhone,
   markConfirmed,
-  cancel,
 } from "../db/appointments.js";
+import { cancelAppointment } from "./calendar.js";
 import { findOfferedWaitlistByPhone, markWaitlistBooked } from "../db/waitlist.js";
 import { upsertContact } from "../db/contacts.js";
 import { audit } from "../db/audit.js";
@@ -63,6 +63,14 @@ export async function handleInboundSms(params: {
         action: "none",
       };
     }
+    if (appt.deposit_status && appt.deposit_status !== "paid") {
+      return {
+        reply: appt.deposit_url
+          ? `${name}: Your appointment is waiting for deposit payment. Complete it here: ${appt.deposit_url}`
+          : `${name}: Your appointment is waiting for deposit payment. Please contact our team for the payment link.`,
+        action: "deposit_pending",
+      };
+    }
     markConfirmed(appt.id);
     audit("appointment.confirmed_sms", { appointment_id: appt.id });
     await emitEvent("appointment.confirmed", { appointment_id: appt.id });
@@ -80,7 +88,19 @@ export async function handleInboundSms(params: {
         action: "none",
       };
     }
-    cancel(appt.id, "sms_no");
+    if (appt.deposit_status === "paid") {
+      return {
+        reply: `${name}: This appointment has a paid deposit. Please contact our team to arrange cancellation and refund.`,
+        action: "refund_contact_required",
+      };
+    }
+    const canceled = await cancelAppointment({ appointment_id: appt.id, reason: "sms_no" });
+    if (!canceled.ok) {
+      return {
+        reply: `${name}: We could not cancel the appointment automatically. Please contact our team.`,
+        action: "cancel_failed",
+      };
+    }
     await offerOpenSlot({
       service_id: appt.service_id,
       start_iso: appt.start_iso,
