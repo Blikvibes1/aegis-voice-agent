@@ -379,6 +379,9 @@ export class NotFoundError extends Error {
 export function markConfirmed(appointmentId: string): Appointment {
   const appt = findAppointmentById(appointmentId);
   if (!appt) throw new NotFoundError("appointment_not_found");
+  if (appt.deposit_status && appt.deposit_status !== "paid") {
+    throw new Error("deposit_not_paid");
+  }
   getDb()
     .prepare(
       `UPDATE appointments SET status = 'confirmed', confirmed_at = ?, updated_at = ?
