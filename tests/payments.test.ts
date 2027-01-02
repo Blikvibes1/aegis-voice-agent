@@ -1,0 +1,86 @@
+import { strict as assert } from "node:assert";
+import { openMemoryDb, closeDb, getDb } from "../src/db/client.js";
+import { resetEnvCache } from "../src/config/env.js";
+import { setDefaultTenant } from "../src/lib/tenant.js";
+import { bookAppointment } from "../src/services/calendar.js";
+import { createDepositLink } from "../src/services/payments.js";
+
+const keys = ["NODE_ENV", "TENANT_ID", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "PUBLIC_BASE_URL"];
+const original = new Map(keys.map((key) => [key, process.env[key]]));
+for (const key of keys) delete process.env[key];
+process.env.NODE_ENV = "test";
+process.env.TENANT_ID = "northline";
+process.env.STRIPE_SECRET_KEY = "sk_test_aegis";
+process.env.PUBLIC_BASE_URL = "https://aegis.example.test";
+resetEnvCache();
+setDefaultTenant("northline");
+openMemoryDb();
+
+const originalFetch = globalThis.fetch;
+let stripeRequests = 0;
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  stripeRequests += 1;
+  assert.equal(String(input), "https://api.stripe.com/v1/checkout/sessions");
+  assert.equal(init?.method, "POST");
+  const params = new URLSearchParams(String(init?.body || ""));
+  assert.equal(params.get("mode"), "payment");
+  assert.equal(params.get("metadata[tenant_id]"), "northline");
+  assert.ok(params.get("metadata[appointment_id]"));
+  assert.equal(params.get("payment_intent_data[metadata][tenant_id]"), "northline");
+  return new Response(JSON.stringify({
+    id: "cs_test_aegis_001",
+    url: "https://checkout.stripe.test/session/001",
+  }), { status: 200, headers: { "content-type": "application/json" } });
+}) as typeof fetch;
+
+try {
+  const before = getDb().prepare("SELECT COUNT(*) AS count FROM appointments").get() as { count: number };
+  const blocked = await bookAppointment({
+    service_id: "follow_up",
+    start_iso: "2030-01-02T16:00:00.000Z",
+    location_id: "main",
+    provider_id: "alex",
+    contact: { name: "Test Caller", phone: "+15550001111", returning: false },
+  });
+  assert.equal(blocked.ok, false, "required deposit booking fails closed without webhook secret");
+  assert.equal((blocked as { error: string }).error, "payment_webhook_not_configured");
+  const afterBlocked = getDb().prepare("SELECT COUNT(*) AS count FROM appointments").get() as { count: number };
+  assert.equal(afterBlocked.count, before.count, "no appointment is inserted when settlement cannot be verified");
+  assert.equal(stripeRequests, 0);
+
+  process.env.STRIPE_WEBHOOK_SECRET = "whsec_test_aegis";
+  resetEnvCache();
+  const booked = await bookAppointment({
+    service_id: "follow_up",
+    start_iso: "2030-01-02T16:00:00.000Z",
+    location_id: "main",
+    provider_id: "alex",
+    contact: { name: "Test Caller", phone: "+15550001111", returning: false },
+  });
+  assert.equal(booked.ok, true);
+  if (!booked.ok) throw new Error(booked.error);
+  assert.equal(booked.deposit_status, "pending");
+  assert.equal(booked.payment_url, "https://checkout.stripe.test/session/001");
+  assert.equal(booked.appointment.deposit_status, "pending");
+  assert.equal(booked.appointment.deposit_session_id, "cs_test_aegis_001");
+  assert.equal(booked.appointment.deposit_amount_cents, 5000);
+  assert.equal(booked.appointment.deposit_currency, "usd");
+  assert.equal(stripeRequests, 1);
+
+  const existing = await createDepositLink(booked.appointment.id);
+  assert.equal(existing.ok, true);
+  if (!existing.ok) throw new Error(existing.error);
+  assert.equal(existing.mode, "existing");
+  assert.equal(existing.url, booked.payment_url);
+  assert.equal(stripeRequests, 1, "a pending appointment reuses its existing Checkout session");
+
+  console.log("payments.test.ts passed");
+} finally {
+  globalThis.fetch = originalFetch;
+  closeDb();
+  for (const [key, value] of original) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  resetEnvCache();
+}
