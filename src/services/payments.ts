@@ -22,7 +22,7 @@ export async function createDepositLink(appointment_id: string): Promise<
     payments?: { deposit_amount_cents?: number; stripe_price_id?: string; currency?: string };
   };
 
-  const depositRequired = Boolean(business.policy?.deposit_required);
+  const depositRequired = Boolean(business.policy?.deposit_required || appt.deposit_required);
   if (appt.deposit_status === "paid") return { ok: false, error: "deposit_already_paid" };
   // A static link cannot prove settlement. Required deposits need both a
   // Stripe Checkout session and a verified webhook signing secret.
