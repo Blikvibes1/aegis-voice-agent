@@ -254,6 +254,15 @@ CREATE TABLE IF NOT EXISTS outbound_calls (
 CREATE INDEX IF NOT EXISTS idx_outbound_calls_campaign ON outbound_calls(tenant_id, campaign_id, status);
 
 
+-- Shared rate-limit counters prevent per-process bypasses on a single host.
+CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+  bucket_key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  reset_at INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limit_reset ON rate_limit_buckets(reset_at);
+
 -- Cross-process leases for session turns and scheduled jobs. Leases are
 -- renewed by owners and can be reclaimed after expiry if a process crashes.
 CREATE TABLE IF NOT EXISTS distributed_locks (
