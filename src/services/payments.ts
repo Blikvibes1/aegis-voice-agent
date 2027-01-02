@@ -15,26 +15,31 @@ export async function createDepositLink(appointment_id: string): Promise<
 > {
   const appt = findAppointmentById(appointment_id);
   if (!appt) return { ok: false, error: "not_found" };
-  if (appt.deposit_status === "paid") return { ok: false, error: "deposit_already_paid" };
-  if (appt.deposit_status === "pending" && appt.deposit_url) {
-    return {
-      ok: true,
-      url: appt.deposit_url,
-      mode: "existing",
-      session_id: appt.deposit_session_id ?? undefined,
-    };
-  }
-
   const env = getEnv();
   const business = loadBusiness() as ReturnType<typeof loadBusiness> & {
     payments?: { deposit_amount_cents?: number; stripe_price_id?: string; currency?: string };
   };
 
   const depositRequired = Boolean(business.policy?.deposit_required);
+  if (appt.deposit_status === "paid") return { ok: false, error: "deposit_already_paid" };
   // A static link cannot prove settlement. Required deposits need both a
   // Stripe Checkout session and a verified webhook signing secret.
   if (depositRequired && (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET)) {
     return { ok: false, error: "payment_webhook_not_configured" };
+  }
+  if (appt.deposit_status === "pending" && appt.deposit_url) {
+    if (depositRequired && !appt.deposit_session_id) {
+      return { ok: false, error: "payment_session_not_verified" };
+    }
+    if (appt.deposit_session_id && !env.STRIPE_WEBHOOK_SECRET) {
+      return { ok: false, error: "payment_webhook_not_configured" };
+    }
+    return {
+      ok: true,
+      url: appt.deposit_url,
+      mode: "existing",
+      session_id: appt.deposit_session_id ?? undefined,
+    };
   }
 
   // Static template fallback is only informational for non-required deposits.
