@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS appointments (
   review_sent_at TEXT,
   external_event_id TEXT,
   deposit_status TEXT,
+  deposit_required INTEGER NOT NULL DEFAULT 0,
   deposit_url TEXT,
   deposit_session_id TEXT,
   deposit_paid_at TEXT,
