@@ -55,6 +55,7 @@ function eventBody(input: {
   paymentStatus?: string;
   amountTotal?: number;
   currency?: string;
+  tenantId?: string;
 }): string {
   return JSON.stringify({
     id: input.id,
@@ -65,7 +66,7 @@ function eventBody(input: {
         payment_status: input.paymentStatus ?? "paid",
         amount_total: input.amountTotal ?? 5000,
         currency: input.currency ?? "usd",
-        metadata: { appointment_id: input.appointmentId, tenant_id: "northline" },
+        metadata: { appointment_id: input.appointmentId, tenant_id: input.tenantId ?? "northline" },
       },
     },
   });
@@ -147,6 +148,20 @@ try {
   });
   assert.equal(wrongSessionResponse.status, 400);
   assert.equal(findAppointmentById(mismatchId)?.deposit_status, "pending");
+
+  const wrongTenantBody = eventBody({
+    id: "evt_wrong_tenant",
+    type: "checkout.session.completed",
+    appointmentId: mismatchId,
+    sessionId: "cs_amount_mismatch",
+    tenantId: "unconfigured-tenant",
+  });
+  const wrongTenant = await app.request("http://localhost/webhook/stripe", {
+    method: "POST",
+    headers: { "stripe-signature": signedHeader(wrongTenantBody) },
+    body: wrongTenantBody,
+  });
+  assert.equal(wrongTenant.status, 503, "unconfigured payment tenant routing fails closed");
 
   const expiredId = createPendingDeposit("cs_expired_1");
   const expiredBody = eventBody({
