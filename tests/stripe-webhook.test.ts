@@ -42,6 +42,7 @@ function createPendingDeposit(sessionId: string) {
     session_id: sessionId,
     amount_cents: 5000,
     currency: "usd",
+    required: true,
   });
   return appointment.id;
 }
