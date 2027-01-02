@@ -189,6 +189,9 @@ export async function bookAppointment(params: {
     }
   }
 
+  let pendingAppointmentId: string | null = null;
+  let pendingDepositSessionId: string | null = null;
+  let pendingExternalEventId: string | null = null;
   try {
     const contact = upsertContact({
       phone: params.contact.phone,
@@ -209,6 +212,7 @@ export async function bookAppointment(params: {
       location_id: params.location_id,
       provider_id: params.provider_id,
     });
+    pendingAppointmentId = appointment.id;
 
     let depositLink: { url: string; session_id?: string } | null = null;
     if (depositRequired) {
@@ -218,6 +222,7 @@ export async function bookAppointment(params: {
         return { ok: false, error: payment.error };
       }
       depositLink = { url: payment.url, session_id: payment.session_id };
+      pendingDepositSessionId = payment.session_id ?? null;
     }
 
     if (externalCalendarEnabled()) {
@@ -243,6 +248,7 @@ export async function bookAppointment(params: {
         cancel(appointment.id, "external_calendar_sync_failed");
         return { ok: false, error: "calendar_sync_failed" };
       }
+      pendingExternalEventId = eventId;
       setExternalEventId(appointment.id, eventId);
     }
 
@@ -264,6 +270,22 @@ export async function bookAppointment(params: {
       ...(depositLink ? { payment_url: depositLink.url, deposit_status: "pending" } : {}),
     };
   } catch (err) {
+    if (pendingDepositSessionId) await expireDepositSession(pendingDepositSessionId);
+    if (pendingExternalEventId) {
+      try {
+        const deleted = await deleteExternalEvent(pendingExternalEventId);
+        if (!deleted) logger.error("booking rollback could not remove external calendar event", { appointment_id: pendingAppointmentId });
+      } catch {
+        logger.error("booking rollback external calendar cleanup failed", { appointment_id: pendingAppointmentId });
+      }
+    }
+    if (pendingAppointmentId) {
+      try {
+        cancel(pendingAppointmentId, "booking_setup_failed");
+      } catch {
+        logger.error("booking rollback could not cancel local appointment", { appointment_id: pendingAppointmentId });
+      }
+    }
     if (err instanceof ConflictError) return { ok: false, error: "slot_taken" };
     throw err;
   }
