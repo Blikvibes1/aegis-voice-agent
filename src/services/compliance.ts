@@ -46,7 +46,7 @@ export function getComplianceReport(): ComplianceReport {
   }
   if (recording) {
     recommendations.push(
-      "Recording notice/consent is not enforced in the provider call flow; disable recording until consent capture is implemented."
+      "Twilio inbound calls now require explicit DTMF consent before AEGIS processes caller speech. AEGIS cannot control ElevenLabs' platform recording setting: disable ElevenLabs recording unless a separate provider-side consent flow is configured and live-tested. Do not assume the Twilio gate protects other providers."
     );
   }
   if (phi && !env.BA_CONTACT_EMAIL) {
@@ -117,7 +117,7 @@ export function runRetentionPurge(): {
 
 export function recordingConsentPrompt(language: "en" | "es" = "en"): string {
   if (language === "es") {
-    return "Esta llamada puede ser grabada para control de calidad y para su expediente. ¿Continúa de acuerdo?";
+    return "Esta llamada puede ser grabada para control de calidad y para su expediente. Presione 1 para aceptar y continuar. Presione 2 para rechazar.";
   }
-  return "This call may be recorded for quality assurance and your record. Do you agree to continue?";
+  return "This call may be recorded for quality assurance and your record. Press 1 to agree and continue. Press 2 to decline.";
 }
