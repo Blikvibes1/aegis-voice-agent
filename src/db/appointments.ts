@@ -333,7 +333,7 @@ export function listStaleBooked(beforeIso: string): Appointment[] {
       `SELECT * FROM appointments
        WHERE tenant_id = ?
          AND status IN ('booked', 'confirmed')
-         AND (deposit_status IS NULL OR deposit_status = 'paid')
+         AND (deposit_required = 0 OR deposit_status = 'paid')
          AND end_iso < ?
        ORDER BY end_iso ASC
        LIMIT 100`
@@ -458,7 +458,7 @@ export function listDueReviews(beforeIso: string, afterIso: string): Appointment
       `SELECT * FROM appointments
        WHERE tenant_id = ?
          AND status = 'completed'
-         AND (deposit_status IS NULL OR deposit_status = 'paid')
+         AND (deposit_required = 0 OR deposit_status = 'paid')
          AND review_sent_at IS NULL
          AND end_iso >= ?
          AND end_iso <= ?
