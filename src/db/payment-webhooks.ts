@@ -92,12 +92,16 @@ export function applyStripeCheckoutEvent(input: StripeCheckoutEventInput): Strip
       return { ok: true, duplicate: false, deposit_status: appointment.deposit_status ?? "pending" };
     }
 
-    if (appointment.deposit_status === "paid") {
+    if (appointment.deposit_status === "paid" || appointment.deposit_status === nextStatus) {
       database.prepare(
         "UPDATE payment_webhook_events SET status = 'processed', processed_at = ? WHERE stripe_event_id = ?"
       ).run(nowIso(), input.eventId);
       database.exec("COMMIT;");
-      return { ok: true, duplicate: false, deposit_status: "paid" };
+      return {
+        ok: true,
+        duplicate: false,
+        deposit_status: appointment.deposit_status,
+      };
     }
 
     if (appointment.deposit_status !== "pending") {
