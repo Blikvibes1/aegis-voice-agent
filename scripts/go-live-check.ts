@@ -157,22 +157,23 @@ async function main() {
     );
 
     const depositRequired = Boolean(business.policy?.deposit_required);
-    const paymentsConfigured = Boolean(env.STRIPE_SECRET_KEY || env.PAYMENT_LINK_TEMPLATE);
+    const paymentsConfigured = Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
     add(
       "required_deposit_payments",
       !depositRequired || paymentsConfigured,
       depositRequired
         ? paymentsConfigured
-          ? "payment link configuration present"
-          : "BLOCKED: deposits are required but payment credentials or link template are missing"
+          ? "Stripe Checkout and webhook signing secret are configured; complete a real settlement test before release"
+          : "BLOCKED: required deposits need STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET; static payment-link templates cannot verify settlement"
         : "deposit not required"
     );
-    // No verified payment webhook/reconciliation handler exists in this build.
     add(
       "payment_webhook_reconciliation",
-      !depositRequired,
+      !depositRequired || paymentsConfigured,
       depositRequired
-        ? "BLOCKED: deposit settlement cannot be authoritatively verified by a payment webhook"
+        ? paymentsConfigured
+          ? "signed, idempotent Stripe Checkout webhook is implemented; verify a real paid, failed and expired session in staging"
+          : "BLOCKED: no verified Stripe webhook signing configuration"
         : "deposit reconciliation not required"
     );
   } catch (err) {
