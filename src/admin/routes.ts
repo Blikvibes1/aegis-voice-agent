@@ -34,6 +34,7 @@ import {
 } from "../db/outbound.js";
 import { getComplianceReport, runRetentionPurge } from "../services/compliance.js";
 import { offerOpenSlot } from "../services/waitlist.js";
+import { withDistributedLock } from "../db/distributed-locks.js";
 
 function boundedLimit(value: string | undefined, fallback = 50, maximum = 200): number {
   const parsed = Number(value ?? fallback);
@@ -276,10 +277,20 @@ export function adminRoutes(): Hono {
     return c.json({ ok: true, business: loadBusiness(true) });
   });
 
-  app.post("/jobs/reminders", async (c) => c.json(await runReminders()));
-  app.post("/jobs/no-shows", async (c) => c.json(await runNoShowSweep()));
-  app.post("/jobs/reviews", async (c) => c.json(await runReviewRequests()));
-  app.post("/jobs/retention", (c) => c.json(runRetentionPurge()));
+  async function runManualJob<T>(c: Parameters<Parameters<Hono["post"]>[1]>[0], name: string, callback: () => Promise<T> | T) {
+    const result = await withDistributedLock(`job:${name}`, callback, {
+      waitMs: 0,
+      leaseMs: 180_000,
+      heartbeatMs: 30_000,
+    });
+    if (!result.acquired) return c.json({ ok: false, error: "job_already_running" }, 409);
+    return c.json(result.value);
+  }
+
+  app.post("/jobs/reminders", async (c) => runManualJob(c, "reminders", () => runReminders(24)));
+  app.post("/jobs/no-shows", async (c) => runManualJob(c, "no-show-sweep", () => runNoShowSweep()));
+  app.post("/jobs/reviews", async (c) => runManualJob(c, "review-requests", () => runReviewRequests()));
+  app.post("/jobs/retention", async (c) => runManualJob(c, "retention-purge", () => runRetentionPurge()));
 
   return app;
 }
