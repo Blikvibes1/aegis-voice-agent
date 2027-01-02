@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { listAppointments, cancelAppointment } from "../services/calendar.js";
@@ -277,7 +277,7 @@ export function adminRoutes(): Hono {
     return c.json({ ok: true, business: loadBusiness(true) });
   });
 
-  async function runManualJob<T>(c: Parameters<Parameters<Hono["post"]>[1]>[0], name: string, callback: () => Promise<T> | T) {
+  async function runManualJob<T>(c: Context, name: string, callback: () => Promise<T> | T) {
     const result = await withDistributedLock(`job:${name}`, callback, {
       waitMs: 0,
       leaseMs: 180_000,
