@@ -37,6 +37,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   assert.equal(params.get("metadata[tenant_id]"), "northline");
   assert.ok(params.get("metadata[appointment_id]"));
   assert.equal(params.get("payment_intent_data[metadata][tenant_id]"), "northline");
+  assert.equal(params.get("success_url")?.includes("checkout=returned"), true,
+    "browser return is not labeled as payment proof");
   return new Response(JSON.stringify({
     id: "cs_test_aegis_001",
     url: "https://checkout.stripe.com/c/pay/session_001",
