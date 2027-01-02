@@ -86,6 +86,12 @@ Before looking up, rescheduling or canceling an existing appointment, or removin
 Do not request OTP for ordinary service, FAQ, location or availability questions, or for a new booking. Never claim that verification succeeded unless the verify tool returned ok=true.
 ```
 
+## Recording consent boundary
+
+The AEGIS Twilio inbound voice bridge now checks the tenant's `compliance.recording_notice` setting. When enabled, it plays the recording disclosure and requires the caller to press 1 before speech is passed to the AEGIS agent; pressing 2 or not responding ends the call. The decision is stored against the tenant, Twilio CallSid and provider, and expired decisions are purged. This gate controls AEGIS call processing; it does not override any recording policy configured directly in the Twilio Console.
+
+The ElevenLabs Custom LLM gateway does not control ElevenLabs' platform recording toggle and cannot prove that a caller accepted a notice merely because the model says so. Keep ElevenLabs agent recording disabled unless you configure a separate provider-native consent flow that obtains affirmative consent before recording and verify it with a real call. Do not treat the Twilio consent gate as protection for ElevenLabs, Vapi, Retell or other providers. No provider-side recording configuration has been changed by this code.
+
 ## Security and limitations
 
 - The LLM and tools gateways each use a separate 32+ character bearer secret, not the general AEGIS admin API key.
@@ -93,4 +99,4 @@ Do not request OTP for ordinary service, FAQ, location or availability questions
 - Requests to any other model are rejected; this prevents accidental use of a paid model through this gateway.
 - The tool gateway now provides session-bound OTP caller verification for inbound appointment and waitlist actions. It remains single-tenant only; do not attach these tools to a multi-tenant deployment until provider-to-tenant routing is implemented. Ticket and intake tools are not exposed.
 - ElevenLabs Custom LLM is not compatible with ElevenLabs Realtime models. Use the cascaded/custom-LLM agent configuration.
-- This does not make healthcare/PHI processing safe. Existing encryption, retention, consent and payment release blockers still apply.
+- This does not make healthcare/PHI processing safe. Existing encryption, retention, provider-side recording consent and payment release blockers still apply.
