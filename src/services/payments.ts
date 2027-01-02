@@ -103,14 +103,25 @@ export async function createDepositLink(appointment_id: string): Promise<
         return { ok: false, error: "stripe_error" };
       }
       const data = (await res.json()) as { id?: string; url?: string };
-      if (!data.url || !data.id) return { ok: false, error: "stripe_no_url" };
-      setDepositInfo(appointment_id, "pending", data.url, {
+      if (!data.url || !data.id || !data.id.startsWith("cs_")) {
+        return { ok: false, error: "stripe_no_url" };
+      }
+      let checkoutUrl: URL;
+      try {
+        checkoutUrl = new URL(data.url);
+      } catch {
+        return { ok: false, error: "stripe_no_url" };
+      }
+      if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== "checkout.stripe.com") {
+        return { ok: false, error: "stripe_no_url" };
+      }
+      setDepositInfo(appointment_id, "pending", checkoutUrl.toString(), {
         session_id: data.id,
         amount_cents: amount,
         currency,
       });
       audit("payment.deposit_link", { appointment_id, mode: "stripe" });
-      return { ok: true, url: data.url, mode: "stripe", session_id: data.id };
+      return { ok: true, url: checkoutUrl.toString(), mode: "stripe", session_id: data.id };
     } catch (err) {
       logger.error("stripe exception", {
         error: err instanceof Error ? err.message : String(err),
