@@ -23,11 +23,15 @@ function signedHeader(raw: string, timestamp = Math.floor(Date.now() / 1000)): s
   return `t=${timestamp},v1=${digest}`;
 }
 
+let appointmentSequence = 0;
 function createPendingDeposit(sessionId: string) {
+  const hour = 10 + appointmentSequence++;
+  const startIso = `2030-01-02T${String(hour).padStart(2, "0")}:00:00.000Z`;
+  const endIso = new Date(new Date(startIso).getTime() + 30 * 60_000).toISOString();
   const appointment = createAppointment({
     service_id: "test_service",
-    start_iso: "2030-01-02T10:00:00.000Z",
-    end_iso: "2030-01-02T10:30:00.000Z",
+    start_iso: startIso,
+    end_iso: endIso,
     contact_name: "Test Caller",
     contact_phone: "+15550001111",
   });
