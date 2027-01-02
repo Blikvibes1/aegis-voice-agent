@@ -37,6 +37,7 @@ const SAFE_TOOL_ERRORS = new Set([
   "deposit_refund_not_supported",
   "deposit_already_paid",
   "payment_webhook_not_configured",
+  "payment_session_not_verified",
   "location_required",
   "unknown_location",
   "unknown_provider",
