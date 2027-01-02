@@ -6,6 +6,8 @@ import { resetEnvCache } from "../src/config/env.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
 import { createAppointment, findAppointmentById, setDepositInfo } from "../src/db/appointments.js";
 import { stripeWebhook, verifyStripeSignature } from "../src/webhooks/stripe.js";
+import { cancelAppointment } from "../src/services/calendar.js";
+import { runUnpaidDepositCleanup } from "../src/jobs/deposit-cleanup.js";
 
 const secret = "stripe-webhook-test-secret-32-characters";
 const keys = ["NODE_ENV", "TENANT_ID", "STRIPE_WEBHOOK_SECRET", "OUTBOUND_WEBHOOK_URL"];
@@ -100,6 +102,9 @@ try {
   assert.equal(paid.status, 200);
   assert.equal(findAppointmentById(paidId)?.deposit_status, "paid");
   assert.ok(findAppointmentById(paidId)?.deposit_paid_at);
+  const paidCancel = await cancelAppointment({ appointment_id: paidId, reason: "caller_request" });
+  assert.equal(paidCancel.ok, false, "paid deposit cannot be canceled without refund support");
+  assert.equal((paidCancel as { error: string }).error, "deposit_refund_not_supported");
 
   const replay = await app.request("http://localhost/webhook/stripe", {
     method: "POST",
@@ -156,6 +161,9 @@ try {
   });
   assert.equal(expired.status, 200);
   assert.equal(findAppointmentById(expiredId)?.deposit_status, "expired");
+  const cleanup = await runUnpaidDepositCleanup();
+  assert.equal(cleanup.canceled, 1, "expired unpaid booking is released by maintenance");
+  assert.equal(findAppointmentById(expiredId)?.status, "canceled");
 
   const unpaidId = createPendingDeposit("cs_async_1");
   const unpaidBody = eventBody({
