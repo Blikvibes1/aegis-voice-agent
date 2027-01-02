@@ -82,9 +82,9 @@ export function adminRoutes(): Hono {
             env.TWILIO_FROM_NUMBER
         ),
       },
-      payments: false,
+      payments: Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET),
       payment_links_configured: Boolean(env.STRIPE_SECRET_KEY || env.PAYMENT_LINK_TEMPLATE),
-      payment_webhook_reconciliation: false,
+      payment_webhook_reconciliation: Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET),
       outbound_webhooks: Boolean(env.OUTBOUND_WEBHOOK_URL),
     });
   });
