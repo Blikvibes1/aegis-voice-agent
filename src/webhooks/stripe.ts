@@ -6,6 +6,7 @@ import { runWithTenantAsync } from "../lib/tenant.js";
 import { applyStripeCheckoutEvent } from "../db/payment-webhooks.js";
 import { audit } from "../db/audit.js";
 import { logger } from "../lib/logger.js";
+import { emitEvent } from "../services/events.js";
 
 const ACCEPTED_EVENTS = new Set([
   "checkout.session.completed",
@@ -101,6 +102,14 @@ export async function stripeWebhook(c: Context) {
           appointment_id: appointmentId,
           deposit_status: applied.deposit_status,
         });
+        if (applied.deposit_status === "paid") {
+          await emitEvent("appointment.deposit_paid", { appointment_id: appointmentId });
+        } else if (applied.deposit_status === "failed" || applied.deposit_status === "expired") {
+          await emitEvent("appointment.deposit_failed", {
+            appointment_id: appointmentId,
+            deposit_status: applied.deposit_status,
+          });
+        }
       }
       return applied;
     });
