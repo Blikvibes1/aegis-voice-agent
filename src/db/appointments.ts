@@ -294,6 +294,7 @@ export function listDueReminders(fromIso: string, toIso: string): Appointment[] 
        WHERE tenant_id = ?
          AND status IN ('booked', 'confirmed')
          AND reminder_sent_at IS NULL
+         AND (deposit_status IS NULL OR deposit_status = 'paid')
          AND start_iso >= ?
          AND start_iso <= ?
        ORDER BY start_iso ASC`
@@ -330,6 +331,7 @@ export function listStaleBooked(beforeIso: string): Appointment[] {
       `SELECT * FROM appointments
        WHERE tenant_id = ?
          AND status IN ('booked', 'confirmed')
+         AND (deposit_status IS NULL OR deposit_status = 'paid')
          AND end_iso < ?
        ORDER BY end_iso ASC
        LIMIT 100`
@@ -338,6 +340,18 @@ export function listStaleBooked(beforeIso: string): Appointment[] {
   return rows.map(mapRow);
 }
 
+
+export function listUnpaidDepositAppointments(limit = 100): Appointment[] {
+  const rows = getDb().prepare(
+    `SELECT * FROM appointments
+      WHERE tenant_id = ?
+        AND status IN ('booked', 'confirmed')
+        AND deposit_status IN ('failed', 'expired')
+      ORDER BY updated_at ASC
+      LIMIT ?`
+  ).all(getTenantId(), Math.min(Math.max(Math.floor(limit), 1), 200)) as ApptRow[];
+  return rows.map(mapRow);
+}
 
 export function setExternalEventId(appointmentId: string, eventId: string | null): void {
   getDb()
