@@ -49,6 +49,9 @@ export async function createDepositLink(appointment_id: string): Promise<
   }
 
   if (env.STRIPE_SECRET_KEY) {
+    if (!env.STRIPE_WEBHOOK_SECRET) {
+      return { ok: false, error: "payment_webhook_not_configured" };
+    }
     const amount =
       business.payments?.deposit_amount_cents ?? 5000;
     const currency = (business.payments?.currency ?? "usd").toLowerCase();
