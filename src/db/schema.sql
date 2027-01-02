@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS appointments (
   external_event_id TEXT,
   deposit_status TEXT,
   deposit_url TEXT,
+  deposit_session_id TEXT,
+  deposit_paid_at TEXT,
+  deposit_amount_cents INTEGER,
+  deposit_currency TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (contact_id) REFERENCES contacts(id)
@@ -253,6 +257,19 @@ CREATE TABLE IF NOT EXISTS outbound_calls (
 
 CREATE INDEX IF NOT EXISTS idx_outbound_calls_campaign ON outbound_calls(tenant_id, campaign_id, status);
 
+
+-- Stripe webhook event IDs are retained for idempotent settlement processing.
+CREATE TABLE IF NOT EXISTS payment_webhook_events (
+  stripe_event_id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  status TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  processed_at TEXT,
+  error_code TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_payment_webhook_events_tenant
+  ON payment_webhook_events(tenant_id, received_at);
 
 -- Shared rate-limit counters prevent per-process bypasses on a single host.
 CREATE TABLE IF NOT EXISTS rate_limit_buckets (
