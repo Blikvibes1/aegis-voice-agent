@@ -212,6 +212,7 @@ export async function bookAppointment(params: {
       notes: params.notes,
       location_id: params.location_id,
       provider_id: params.provider_id,
+      deposit_required: depositRequired,
     });
     pendingAppointmentId = appointment.id;
 
