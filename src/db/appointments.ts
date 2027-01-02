@@ -24,6 +24,7 @@ export type Appointment = {
   confirmed_at: string | null;
   review_sent_at: string | null;
   deposit_status: string | null;
+  deposit_required: boolean;
   deposit_url: string | null;
   deposit_session_id: string | null;
   deposit_paid_at: string | null;
@@ -48,6 +49,7 @@ function mapRow(r: ApptRow): Appointment {
     contact_phone: read("contact_phone", r.contact_phone)!,
     contact_email: read("contact_email", r.contact_email),
     notes: read("notes", r.notes),
+    deposit_required: Boolean(r.deposit_required),
     deposit_url: read("deposit_url", r.deposit_url),
     deposit_session_id: r.deposit_session_id ?? null,
     deposit_paid_at: r.deposit_paid_at ?? null,
@@ -294,7 +296,7 @@ export function listDueReminders(fromIso: string, toIso: string): Appointment[] 
        WHERE tenant_id = ?
          AND status IN ('booked', 'confirmed')
          AND reminder_sent_at IS NULL
-         AND (deposit_status IS NULL OR deposit_status = 'paid')
+         AND (deposit_required = 0 OR deposit_status = 'paid')
          AND start_iso >= ?
          AND start_iso <= ?
        ORDER BY start_iso ASC`
@@ -346,6 +348,7 @@ export function listUnpaidDepositAppointments(limit = 100): Appointment[] {
     `SELECT * FROM appointments
       WHERE tenant_id = ?
         AND status IN ('booked', 'confirmed')
+        AND deposit_required = 1
         AND deposit_status IN ('failed', 'expired')
       ORDER BY updated_at ASC
       LIMIT ?`
@@ -379,7 +382,7 @@ export class NotFoundError extends Error {
 export function markConfirmed(appointmentId: string): Appointment {
   const appt = findAppointmentById(appointmentId);
   if (!appt) throw new NotFoundError("appointment_not_found");
-  if (appt.deposit_status && appt.deposit_status !== "paid") {
+  if (appt.deposit_required && appt.deposit_status !== "paid") {
     throw new Error("deposit_not_paid");
   }
   getDb()
@@ -420,7 +423,7 @@ export function setDepositInfo(
   appointmentId: string,
   status: string,
   url: string | null,
-  details?: { session_id?: string; amount_cents?: number; currency?: string }
+  details?: { session_id?: string; amount_cents?: number; currency?: string; required?: boolean }
 ): void {
   const encryption = optionalFieldEncryptionFromEnv();
   const storedUrl = url === null ? null : encryption ? encryption.encrypt(url, aad("deposit_url", appointmentId)) : url;
@@ -428,6 +431,7 @@ export function setDepositInfo(
     .prepare(
       `UPDATE appointments SET
          deposit_status = ?,
+         deposit_required = COALESCE(?, deposit_required),
          deposit_url = ?,
          deposit_session_id = COALESCE(?, deposit_session_id),
          deposit_amount_cents = COALESCE(?, deposit_amount_cents),
@@ -437,6 +441,7 @@ export function setDepositInfo(
     )
     .run(
       status,
+      details?.required === undefined ? null : (details.required ? 1 : 0),
       storedUrl,
       details?.session_id ?? null,
       details?.amount_cents ?? null,
