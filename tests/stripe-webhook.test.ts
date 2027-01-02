@@ -1,0 +1,181 @@
+import { strict as assert } from "node:assert";
+import { createHmac } from "node:crypto";
+import { Hono } from "hono";
+import { openMemoryDb, closeDb } from "../src/db/client.js";
+import { resetEnvCache } from "../src/config/env.js";
+import { setDefaultTenant } from "../src/lib/tenant.js";
+import { createAppointment, findAppointmentById, setDepositInfo } from "../src/db/appointments.js";
+import { stripeWebhook, verifyStripeSignature } from "../src/webhooks/stripe.js";
+
+const secret = "stripe-webhook-test-secret-32-characters";
+const keys = ["NODE_ENV", "TENANT_ID", "STRIPE_WEBHOOK_SECRET", "OUTBOUND_WEBHOOK_URL"];
+const original = new Map(keys.map((key) => [key, process.env[key]]));
+for (const key of keys) delete process.env[key];
+process.env.NODE_ENV = "test";
+process.env.TENANT_ID = "northline";
+process.env.STRIPE_WEBHOOK_SECRET = secret;
+resetEnvCache();
+setDefaultTenant("northline");
+openMemoryDb();
+
+function signedHeader(raw: string, timestamp = Math.floor(Date.now() / 1000)): string {
+  const digest = createHmac("sha256", secret).update(`${timestamp}.${raw}`).digest("hex");
+  return `t=${timestamp},v1=${digest}`;
+}
+
+function createPendingDeposit(sessionId: string) {
+  const appointment = createAppointment({
+    service_id: "test_service",
+    start_iso: "2030-01-02T10:00:00.000Z",
+    end_iso: "2030-01-02T10:30:00.000Z",
+    contact_name: "Test Caller",
+    contact_phone: "+15550001111",
+  });
+  setDepositInfo(appointment.id, "pending", `https://checkout.example.test/${sessionId}`, {
+    session_id: sessionId,
+    amount_cents: 5000,
+    currency: "usd",
+  });
+  return appointment.id;
+}
+
+function eventBody(input: {
+  id: string;
+  type: string;
+  appointmentId: string;
+  sessionId: string;
+  paymentStatus?: string;
+  amountTotal?: number;
+  currency?: string;
+}): string {
+  return JSON.stringify({
+    id: input.id,
+    type: input.type,
+    data: {
+      object: {
+        id: input.sessionId,
+        payment_status: input.paymentStatus ?? "paid",
+        amount_total: input.amountTotal ?? 5000,
+        currency: input.currency ?? "usd",
+        metadata: { appointment_id: input.appointmentId, tenant_id: "northline" },
+      },
+    },
+  });
+}
+
+try {
+  const app = new Hono();
+  app.post("/webhook/stripe", stripeWebhook);
+
+  const stale = Math.floor(Date.now() / 1000) - 600;
+  const sample = "{}";
+  assert.equal(verifyStripeSignature(sample, signedHeader(sample), secret), true);
+  assert.equal(verifyStripeSignature(sample, signedHeader(sample, stale), secret), false,
+    "stale Stripe signatures are rejected");
+  assert.equal(verifyStripeSignature(sample, "t=1,v1=bad", secret), false);
+
+  const paidId = createPendingDeposit("cs_paid_1");
+  const paidBody = eventBody({
+    id: "evt_paid_1",
+    type: "checkout.session.completed",
+    appointmentId: paidId,
+    sessionId: "cs_paid_1",
+  });
+  const invalid = await app.request("http://localhost/webhook/stripe", {
+    method: "POST",
+    headers: { "stripe-signature": "invalid" },
+    body: paidBody,
+  });
+  assert.equal(invalid.status, 401);
+
+  const paid = await app.request("http://localhost/webhook/stripe", {
+    method: "POST",
+    headers: { "stripe-signature": signedHeader(paidBody) },
+    body: paidBody,
+  });
+  assert.equal(paid.status, 200);
+  assert.equal(findAppointmentById(paidId)?.deposit_status, "paid");
+  assert.ok(findAppointmentById(paidId)?.deposit_paid_at);
+
+  const replay = await app.request("http://localhost/webhook/stripe", {
+    method: "POST",
+    headers: { "stripe-signature": signedHeader(paidBody) },
+    body: paidBody,
+  });
+  const replayBody = await replay.json() as { duplicate?: boolean };
+  assert.equal(replay.status, 200);
+  assert.equal(replayBody.duplicate, true, "Stripe event replay is idempotent");
+
+  const mismatchId = createPendingDeposit("cs_amount_mismatch");
+  const mismatchBody = eventBody({
+    id: "evt_amount_mismatch",
+    type: "checkout.session.completed",
+    appointmentId: mismatchId,
+    sessionId: "cs_amount_mismatch",
+    amountTotal: 4999,
+  });
+  const mismatch = await app.request("http://localhost/webhook/stripe", {
+    method: "POST",
+    headers: { "stripe-signature": signedHeader(mismatchBody) },
+    body: mismatchBody,
+  });
+  assert.equal(mismatch.status, 400);
+  assert.equal(findAppointmentById(mismatchId)?.deposit_status, "pending",
+    "incorrect amount cannot settle a deposit");
+
+  const wrongSession = eventBody({
+    id: "evt_wrong_session",
+    type: "checkout.session.completed",
+    appointmentId: mismatchId,
+    sessionId: "cs_attacker",
+  });
+  const wrongSessionResponse = await app.request("http://localhost/webhook/stripe", {
+    method: "POST",
+    headers: { "stripe-signature": signedHeader(wrongSession) },
+    body: wrongSession,
+  });
+  assert.equal(wrongSessionResponse.status, 400);
+  assert.equal(findAppointmentById(mismatchId)?.deposit_status, "pending");
+
+  const expiredId = createPendingDeposit("cs_expired_1");
+  const expiredBody = eventBody({
+    id: "evt_expired_1",
+    type: "checkout.session.expired",
+    appointmentId: expiredId,
+    sessionId: "cs_expired_1",
+    paymentStatus: "unpaid",
+  });
+  const expired = await app.request("http://localhost/webhook/stripe", {
+    method: "POST",
+    headers: { "stripe-signature": signedHeader(expiredBody) },
+    body: expiredBody,
+  });
+  assert.equal(expired.status, 200);
+  assert.equal(findAppointmentById(expiredId)?.deposit_status, "expired");
+
+  const unpaidId = createPendingDeposit("cs_async_1");
+  const unpaidBody = eventBody({
+    id: "evt_checkout_unpaid",
+    type: "checkout.session.completed",
+    appointmentId: unpaidId,
+    sessionId: "cs_async_1",
+    paymentStatus: "unpaid",
+  });
+  const unpaid = await app.request("http://localhost/webhook/stripe", {
+    method: "POST",
+    headers: { "stripe-signature": signedHeader(unpaidBody) },
+    body: unpaidBody,
+  });
+  assert.equal(unpaid.status, 200);
+  assert.equal(findAppointmentById(unpaidId)?.deposit_status, "pending",
+    "checkout completion without payment is not settlement");
+
+  console.log("stripe-webhook.test.ts passed");
+} finally {
+  closeDb();
+  for (const [key, value] of original) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  resetEnvCache();
+}
