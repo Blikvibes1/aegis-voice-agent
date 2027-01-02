@@ -64,11 +64,12 @@ export async function handleInboundSms(params: {
       };
     }
     if (appt.deposit_status && appt.deposit_status !== "paid") {
+      const awaitingPayment = appt.deposit_status === "pending";
       return {
-        reply: appt.deposit_url
+        reply: awaitingPayment && appt.deposit_url
           ? `${name}: Your appointment is waiting for deposit payment. Complete it here: ${appt.deposit_url}`
-          : `${name}: Your appointment is waiting for deposit payment. Please contact our team for the payment link.`,
-        action: "deposit_pending",
+          : `${name}: Your deposit payment is ${appt.deposit_status}. Please contact our team for an updated payment link.`,
+        action: awaitingPayment ? "deposit_pending" : "deposit_action_required",
       };
     }
     markConfirmed(appt.id);
