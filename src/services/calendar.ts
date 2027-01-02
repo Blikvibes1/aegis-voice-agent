@@ -358,6 +358,9 @@ export async function cancelAppointment(params: {
 > {
   try {
     const before = findAppointmentById(params.appointment_id);
+    if (before?.deposit_status === "paid") {
+      return { ok: false, error: "deposit_refund_not_supported" };
+    }
     if (before?.external_event_id && externalCalendarEnabled()) {
       const deleted = await deleteExternalEvent(before.external_event_id);
       if (!deleted) return { ok: false, error: "calendar_sync_failed" };
