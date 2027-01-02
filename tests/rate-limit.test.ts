@@ -29,6 +29,11 @@ try {
 
   setDefaultTenant("other-tenant");
   assert.equal((await app.request("http://localhost/")).status, 200, "tenant buckets are isolated");
+  setDefaultTenant("burst-tenant");
+  const burst = await Promise.all(Array.from({ length: 5 }, () => app.request("http://localhost/")));
+  assert.equal(burst.filter((response) => response.status === 200).length, 2,
+    "atomic shared counters admit only the configured number of concurrent requests");
+  assert.equal(burst.filter((response) => response.status === 429).length, 3);
   setDefaultTenant("northline");
 
   getDb().prepare("UPDATE rate_limit_buckets SET reset_at = 1 WHERE bucket_key = ?")
