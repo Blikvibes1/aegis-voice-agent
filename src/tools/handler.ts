@@ -93,7 +93,7 @@ export async function handleTool(
         const booking = context.callerPhone ? { ...a, contact: { ...a.contact, phone: context.callerPhone } } : a;
         const result = await calendar.bookAppointment(booking);
         if (result.ok) {
-          await emitEvent("appointment.booked", {
+          await emitEvent(result.deposit_status === "pending" ? "appointment.deposit_pending" : "appointment.booked", {
             appointment_id: result.appointment.id,
           });
         }
