@@ -25,6 +25,7 @@ import { twilioVoiceInbound, twilioGather } from "./webhooks/twilio-voice.js";
 import { twilioSmsInbound } from "./webhooks/twilio-sms.js";
 import { elevenLabsLlmProxy } from "./webhooks/elevenlabs-llm.js";
 import { elevenLabsToolProxy } from "./webhooks/elevenlabs-tools.js";
+import { stripeWebhook } from "./webhooks/stripe.js";
 import { handleTool } from "./tools/handler.js";
 import { allToolDefinitions as toolDefinitions } from "./tools/schemas.js";
 import { requireApiKey } from "./middleware/auth.js";
@@ -313,6 +314,7 @@ export function createApp() {
   app.post("/webhook/twilio/voice", twilioVoiceInbound);
   app.post("/webhook/twilio/gather", twilioGather);
   app.post("/webhook/twilio/sms", twilioSmsInbound);
+  app.post("/webhook/stripe", stripeWebhook);
   app.post("/elevenlabs/v1/chat/completions", elevenLabsLlmProxy);
   app.post("/elevenlabs/tools/:name", elevenLabsToolProxy);
 
