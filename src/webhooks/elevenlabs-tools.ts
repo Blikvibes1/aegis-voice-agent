@@ -46,6 +46,7 @@ const SAFE_TOOL_ERRORS = new Set([
   "calendar_sync_failed",
   "not_found",
   "invalid_arguments",
+  "invalid_deposit_config",
 ]);
 
 function safeAppointment(value: unknown): Record<string, unknown> | null {
