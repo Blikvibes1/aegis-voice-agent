@@ -7,6 +7,7 @@ import {
   findAppointmentById,
   listAppointments as listAppts,
   setExternalEventId,
+  markDepositExpiredIfPending,
   ConflictError,
   NotFoundError,
   type Appointment,
@@ -385,6 +386,20 @@ export async function cancelAppointment(params: {
     const before = findAppointmentById(params.appointment_id);
     if (before?.deposit_status === "paid") {
       return { ok: false, error: "deposit_refund_not_supported" };
+    }
+    if (before?.deposit_status === "pending" && before.deposit_session_id) {
+      const expired = await expireDepositSession(before.deposit_session_id);
+      if (!expired) return { ok: false, error: "payment_session_expire_failed" };
+      const marked = markDepositExpiredIfPending(before.id, before.deposit_session_id);
+      if (!marked) {
+        const current = findAppointmentById(before.id);
+        if (current?.deposit_status === "paid") {
+          return { ok: false, error: "deposit_refund_not_supported" };
+        }
+        if (current?.deposit_status !== "expired") {
+          return { ok: false, error: "payment_state_conflict" };
+        }
+      }
     }
     if (before?.external_event_id && externalCalendarEnabled()) {
       const deleted = await deleteExternalEvent(before.external_event_id);
