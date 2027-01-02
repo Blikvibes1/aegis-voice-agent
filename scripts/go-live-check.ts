@@ -152,7 +152,7 @@ async function main() {
       "recording_consent_enforced",
       !recordingRequired,
       recordingRequired
-        ? "BLOCKED: provider call flows do not enforce recording notice/consent"
+        ? "BLOCKED for ElevenLabs/other providers: Twilio inbound AEGIS calls now require DTMF consent before speech processing, but AEGIS cannot configure or verify ElevenLabs platform recording. Keep provider recording disabled until its native consent flow is separately configured and live-tested."
         : "recording notice not required"
     );
 
