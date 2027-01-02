@@ -99,7 +99,7 @@ export function applyStripeCheckoutEvent(input: StripeCheckoutEventInput): Strip
       database.exec("COMMIT;");
       return {
         ok: true,
-        duplicate: false,
+        duplicate: true,
         deposit_status: appointment.deposit_status,
       };
     }
