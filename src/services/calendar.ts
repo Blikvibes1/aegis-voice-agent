@@ -144,7 +144,7 @@ export async function bookAppointment(params: {
   };
   const depositRequired = Boolean(business.policy.deposit_required);
   if (depositRequired && (!getEnv().STRIPE_SECRET_KEY || !getEnv().STRIPE_WEBHOOK_SECRET)) {
-    return { ok: false, error: "deposit_verification_not_supported" };
+    return { ok: false, error: "payment_webhook_not_configured" };
   }
   const configuredLocations = (business.locations || []) as Array<{ id: string }>;
   if (configuredLocations.length > 1 && !params.location_id) {
