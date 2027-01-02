@@ -29,7 +29,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   assert.equal(params.get("payment_intent_data[metadata][tenant_id]"), "northline");
   return new Response(JSON.stringify({
     id: "cs_test_aegis_001",
-    url: "https://checkout.stripe.test/session/001",
+    url: "https://checkout.stripe.com/c/pay/session_001",
   }), { status: 200, headers: { "content-type": "application/json" } });
 }) as typeof fetch;
 
@@ -60,7 +60,7 @@ try {
   assert.equal(booked.ok, true);
   const bookedSuccess = booked as Extract<Awaited<ReturnType<typeof bookAppointment>>, { ok: true }>;
   assert.equal(bookedSuccess.deposit_status, "pending");
-  assert.equal(bookedSuccess.payment_url, "https://checkout.stripe.test/session/001");
+  assert.equal(bookedSuccess.payment_url, "https://checkout.stripe.com/c/pay/session_001");
   assert.equal(bookedSuccess.appointment.deposit_status, "pending");
   assert.equal(bookedSuccess.appointment.deposit_session_id, "cs_test_aegis_001");
   assert.equal(bookedSuccess.appointment.deposit_amount_cents, 5000);
