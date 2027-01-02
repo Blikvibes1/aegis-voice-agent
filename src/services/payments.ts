@@ -42,7 +42,10 @@ export async function createDepositLink(appointment_id: string): Promise<
   if (env.STRIPE_SECRET_KEY) {
     const amount =
       business.payments?.deposit_amount_cents ?? 5000;
-    const currency = business.payments?.currency ?? "usd";
+    const currency = (business.payments?.currency ?? "usd").toLowerCase();
+    if (!Number.isSafeInteger(amount) || amount <= 0 || !/^[a-z]{3}$/.test(currency)) {
+      return { ok: false, error: "invalid_deposit_config" };
+    }
     try {
       const params = new URLSearchParams();
       params.set("mode", "payment");
