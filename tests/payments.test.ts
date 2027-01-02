@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { openMemoryDb, closeDb, getDb } from "../src/db/client.js";
 import { resetEnvCache } from "../src/config/env.js";
 import { setDefaultTenant } from "../src/lib/tenant.js";
-import { bookAppointment } from "../src/services/calendar.js";
+import { bookAppointment, cancelAppointment } from "../src/services/calendar.js";
 import { createDepositLink } from "../src/services/payments.js";
 
 const keys = ["NODE_ENV", "TENANT_ID", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "PUBLIC_BASE_URL"];
@@ -18,9 +18,19 @@ openMemoryDb();
 
 const originalFetch = globalThis.fetch;
 let stripeRequests = 0;
+let expireRequests = 0;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const requestUrl = String(input);
+  if (requestUrl.includes("/expire")) {
+    expireRequests += 1;
+    assert.equal(init?.method, "POST");
+    return new Response(JSON.stringify({ id: "cs_test_aegis_001", status: "expired" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
   stripeRequests += 1;
-  assert.equal(String(input), "https://api.stripe.com/v1/checkout/sessions");
+  assert.equal(requestUrl, "https://api.stripe.com/v1/checkout/sessions");
   assert.equal(init?.method, "POST");
   const params = new URLSearchParams(String(init?.body || ""));
   assert.equal(params.get("mode"), "payment");
@@ -73,6 +83,20 @@ try {
   assert.equal(existingSuccess.mode, "existing");
   assert.equal(existingSuccess.url, bookedSuccess.payment_url);
   assert.equal(stripeRequests, 1, "a pending appointment reuses its existing Checkout session");
+
+  const canceled = await cancelAppointment({
+    appointment_id: bookedSuccess.appointment.id,
+    reason: "caller_request",
+  });
+  assert.equal(canceled.ok, true);
+  assert.equal(expireRequests, 1, "pending Checkout session is expired before appointment cancellation");
+  const canceledAppointment = getDb().prepare(
+    "SELECT status, deposit_status FROM appointments WHERE id = ?"
+  ).get(bookedSuccess.appointment.id) as { status: string; deposit_status: string };
+  assert.equal(canceledAppointment.status, "canceled");
+  assert.equal(canceledAppointment.deposit_status, "expired");
+  const linkAfterCancel = await createDepositLink(bookedSuccess.appointment.id);
+  assert.equal(linkAfterCancel.ok, false, "canceled appointment cannot receive a payment link");
 
   console.log("payments.test.ts passed");
 } finally {
