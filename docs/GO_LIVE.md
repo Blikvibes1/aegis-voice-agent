@@ -4,7 +4,7 @@
 
 The current build is **not production-certified for healthcare/PHI workloads**. Do not use it to store or process patient health information.
 
-The following capabilities remain unsupported and must not be represented as working:
+The following release limitations remain and must not be represented as fully supported:
 
 - Production PHI release: application-level field encryption now covers mapped fields in 13 tables, but production legacy migration, backup/restore verification, protected retention, key recovery/rotation rehearsal, residual export/log paths and provider processing have not been independently verified.
 - Sensitive intake writes (disabled in the tool handler).
