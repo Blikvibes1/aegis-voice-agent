@@ -132,7 +132,7 @@ export async function twilioGather(c: Context) {
   const business = loadBusiness();
 
   if (business.compliance?.recording_notice) {
-    const consent = getCallConsent(callSid, "twilio");
+    const consent = getCallConsent(callSid, "twilio") ?? beginCallConsent({ sessionId: callSid, provider: "twilio" });
     if (!consent || consent.status === "pending" || consent.status === "expired") {
       const digits = params.Digits || params.digits || "";
       if (consent?.status === "pending" && digits === "1") {
