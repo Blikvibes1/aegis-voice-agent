@@ -183,9 +183,43 @@ try {
   assert.equal(findAppointmentById(unpaidId)?.deposit_status, "pending",
     "checkout completion without payment is not settlement");
 
+  const asyncPaidBody = eventBody({
+    id: "evt_async_paid",
+    type: "checkout.session.async_payment_succeeded",
+    appointmentId: unpaidId,
+    sessionId: "cs_async_1",
+  });
+  const asyncPaid = await app.request("http://localhost/webhook/stripe", {
+    method: "POST",
+    headers: { "stripe-signature": signedHeader(asyncPaidBody) },
+    body: asyncPaidBody,
+  });
+  assert.equal(asyncPaid.status, 200);
+  assert.equal(findAppointmentById(unpaidId)?.deposit_status, "paid",
+    "asynchronous payment success settles a previously unpaid checkout");
+
+  const failedId = createPendingDeposit("cs_failed_1");
+  const failedBody = eventBody({
+    id: "evt_failed_1",
+    type: "checkout.session.async_payment_failed",
+    appointmentId: failedId,
+    sessionId: "cs_failed_1",
+    paymentStatus: "unpaid",
+  });
+  const failed = await app.request("http://localhost/webhook/stripe", {
+    method: "POST",
+    headers: { "stripe-signature": signedHeader(failedBody) },
+    body: failedBody,
+  });
+  assert.equal(failed.status, 200);
+  assert.equal(findAppointmentById(failedId)?.deposit_status, "failed");
+  const failedCleanup = await runUnpaidDepositCleanup();
+  assert.equal(failedCleanup.canceled, 1);
+  assert.equal(findAppointmentById(failedId)?.status, "canceled");
+
   getDb().prepare("UPDATE payment_webhook_events SET processed_at = ?").run("2000-01-01T00:00:00.000Z");
   const retention = runRetentionPurge();
-  assert.equal(retention.payment_webhook_events, 5, "processed Stripe event IDs follow audit retention");
+  assert.equal(retention.payment_webhook_events, 7, "processed Stripe event IDs follow audit retention");
 
   console.log("stripe-webhook.test.ts passed");
 } finally {
