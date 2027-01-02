@@ -36,6 +36,9 @@ export async function createDepositLink(appointment_id: string): Promise<
     if (appt.deposit_session_id && !env.STRIPE_WEBHOOK_SECRET) {
       return { ok: false, error: "payment_webhook_not_configured" };
     }
+    if (depositRequired && !appt.deposit_required) {
+      setDepositInfo(appointment_id, "pending", appt.deposit_url, { required: true });
+    }
     return {
       ok: true,
       url: appt.deposit_url,
@@ -50,7 +53,7 @@ export async function createDepositLink(appointment_id: string): Promise<
       "{appointment_id}",
       appointment_id
     ).replace("{phone}", encodeURIComponent(appt.contact_phone));
-    setDepositInfo(appointment_id, "pending", url);
+    setDepositInfo(appointment_id, "pending", url, { required: false });
     audit("payment.deposit_link", { appointment_id, mode: "template" });
     return { ok: true, url, mode: "template" };
   }
@@ -121,6 +124,7 @@ export async function createDepositLink(appointment_id: string): Promise<
         session_id: data.id,
         amount_cents: amount,
         currency,
+        required: depositRequired,
       });
       audit("payment.deposit_link", { appointment_id, mode: "stripe" });
       return { ok: true, url: checkoutUrl.toString(), mode: "stripe", session_id: data.id };
